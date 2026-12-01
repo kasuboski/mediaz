@@ -23,4 +23,13 @@ test('discover and request a fixture movie, then verify its library detail', asy
   await expect(page.getByRole('button', { name: 'Delete Movie' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'The Glass Harbor' })).toBeVisible();
   await expect(page.getByText('A synthetic story about The Glass Harbor.', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Correct TMDB match' }).click();
+  const match = page.getByRole('dialog', { name: 'Correct TMDB match' });
+  await expect(match.getByRole('textbox', { name: 'Search TMDB by title' })).toHaveValue('The Glass Harbor');
+  await match.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(match.getByRole('radio', { name: /The Glass Harbor.*Current match/ })).toBeDisabled();
+  await expect(match.getByRole('button', { name: 'Use selected match' })).toBeDisabled();
+  await match.getByRole('button', { name: 'Cancel' }).click();
+  await expect(match).toBeHidden();
 });

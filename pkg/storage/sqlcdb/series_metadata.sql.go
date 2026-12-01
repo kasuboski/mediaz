@@ -362,7 +362,7 @@ UPDATE
 SET
     "series_metadata_id" = ?
 WHERE
-    id = ?
+    id = ? AND series_metadata_id IS NULL
 `
 
 type LinkSeriesMetadataParams struct {

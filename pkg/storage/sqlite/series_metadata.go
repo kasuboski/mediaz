@@ -6,8 +6,48 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/kasuboski/mediaz/pkg/storage"
 	"github.com/kasuboski/mediaz/pkg/storage/sqlcdb"
 )
+
+// SaveSeriesMetadataTree publishes the parent and children together, so a child
+// write failure cannot turn a partially loaded tree into a cache hit.
+func (s *SQLite) SaveSeriesMetadataTree(ctx context.Context, series sqlcdb.SeriesMetadatum, seasons []storage.SeasonMetadataTree) (sqlcdb.SeriesMetadatum, error) {
+	var saved sqlcdb.SeriesMetadatum
+	err := s.withTx(ctx, func(q *sqlcdb.Queries) error {
+		writer := &SQLite{Queries: q}
+		id, err := writer.saveSeriesMetadataTree(ctx, series, seasons)
+		if err != nil {
+			return err
+		}
+		saved, err = writer.GetSeriesMetadataByID(ctx, id)
+		return err
+	})
+	return saved, err
+}
+
+// saveSeriesMetadataTree writes through the caller's transaction-bound queries.
+func (s *SQLite) saveSeriesMetadataTree(ctx context.Context, series sqlcdb.SeriesMetadatum, seasons []storage.SeasonMetadataTree) (int64, error) {
+	id, err := s.CreateSeriesMetadata(ctx, series)
+	if err != nil {
+		return 0, err
+	}
+	for _, child := range seasons {
+		season := child.Season
+		season.SeriesMetadataID = id
+		seasonID, err := s.CreateSeasonMetadata(ctx, season)
+		if err != nil {
+			return 0, fmt.Errorf("save season %d: %w", season.Number, err)
+		}
+		for _, episode := range child.Episodes {
+			episode.SeasonMetadataID = seasonID
+			if _, err := s.CreateEpisodeMetadata(ctx, episode); err != nil {
+				return 0, fmt.Errorf("save season %d episode %d: %w", season.Number, episode.Number, err)
+			}
+		}
+	}
+	return id, nil
+}
 
 // CreateSeriesMetadata upserts the given series metadata keyed by tmdb_id.
 // When meta.ID is zero SQLite assigns a fresh autoincrement id.

@@ -133,10 +133,12 @@ func TestTMDBClient_GetSeriesDetails(t *testing.T) {
 		mockHttp := mhttp.NewMockHTTPClient(ctrl)
 
 		SeriesDetails := SeriesDetailsResponse{
-			ID: 1,
+			ID:              1,
+			NumberOfSeasons: 1,
 			Seasons: []SeriesDetailsResponseSeason{
 				{
-					ID: 1,
+					ID:           1,
+					EpisodeCount: 1,
 				},
 			},
 		}
@@ -183,6 +185,40 @@ func TestTMDBClient_GetSeriesDetails(t *testing.T) {
 		assert.Equal(t, 1, details.Seasons[0].ID)
 		assert.Equal(t, 1, len(details.Seasons[0].Episodes))
 	})
+}
+
+func TestTMDBClientRejectsIncompleteSeasonDetails(t *testing.T) {
+	t.Run("missing advertised season", func(t *testing.T) {
+		mockHTTP := mhttp.NewMockHTTPClient(gomock.NewController(t))
+		mockHTTP.EXPECT().Do(gomock.Any()).Return(&http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":123,"number_of_seasons":1,"seasons":[]}`))}, nil)
+		client, err := New("https://api.themoviedb.org", "fake-token", WithHTTPClient(mockHTTP))
+		require.NoError(t, err)
+		_, err = client.GetSeriesDetails(context.Background(), 123)
+		require.ErrorContains(t, err, "incomplete season list")
+	})
+	for _, tc := range []struct {
+		name, body string
+		id, count  int
+	}{
+		{"invalid season ID", `{"id":0,"season_number":1,"episodes":[]}`, 0, 0},
+		{"wrong season ID", `{"id":5,"season_number":1,"episodes":[]}`, 4, 0},
+		{"wrong season number", `{"id":4,"season_number":2,"episodes":[]}`, 4, 0},
+		{"missing episode list", `{"id":4,"season_number":1}`, 4, 0},
+		{"fewer episodes than advertised", `{"id":4,"season_number":1,"episodes":[]}`, 4, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mockHTTP := mhttp.NewMockHTTPClient(gomock.NewController(t))
+			series := fmt.Sprintf(`{"id":123,"number_of_seasons":1,"seasons":[{"id":%d,"season_number":1,"episode_count":%d}]}`, tc.id, tc.count)
+			gomock.InOrder(
+				mockHTTP.EXPECT().Do(gomock.Any()).Return(&http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(series))}, nil),
+				mockHTTP.EXPECT().Do(gomock.Any()).Return(&http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.body))}, nil),
+			)
+			client, err := New("https://api.themoviedb.org", "fake-token", WithHTTPClient(mockHTTP))
+			require.NoError(t, err)
+			_, err = client.GetSeriesDetails(context.Background(), 123)
+			require.ErrorContains(t, err, "do not match the series season summary")
+		})
+	}
 }
 
 func TestTvSeasonDetails_ToSeason(t *testing.T) {

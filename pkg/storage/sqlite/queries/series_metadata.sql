@@ -386,7 +386,7 @@ UPDATE
 SET
     "series_metadata_id" = ?
 WHERE
-    id = ?;
+    id = ? AND series_metadata_id IS NULL;
 
 -- name: UpdateSeriesByID :exec
 -- Legacy parity: only the monitored column is ever updated through this path.

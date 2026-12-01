@@ -18,6 +18,7 @@ func (s *Server) registerRoutes(rtr *mux.Router) {
 	v1.HandleFunc("/library/movies/{id}/monitored", s.UpdateMovieMonitored()).Methods("PATCH")
 	v1.HandleFunc("/library/movies/{id}/quality", s.UpdateMovieQualityProfile()).Methods("PATCH")
 	v1.HandleFunc("/library/movies/{id}/search", s.SearchForMovie()).Methods("POST")
+	v1.HandleFunc("/library/movies/{id}/metadata-match", s.correctMetadataMatch(s.manager.CorrectMovieMatch)).Methods("PATCH")
 
 	// Movie details
 	v1.HandleFunc("/movie/{tmdbID}", s.GetMovieDetailByTMDBID()).Methods("GET")
@@ -31,6 +32,7 @@ func (s *Server) registerRoutes(rtr *mux.Router) {
 	v1.HandleFunc("/library/tv/{id}", s.DeleteSeriesFromLibrary()).Methods("DELETE")
 	v1.HandleFunc("/library/tv/{id}/monitored", s.UpdateSeriesMonitored()).Methods("PATCH")
 	v1.HandleFunc("/library/tv/{id}/selection", s.UpdateSeriesSelection()).Methods("PATCH")
+	v1.HandleFunc("/library/tv/{id}/metadata-match", s.correctMetadataMatch(s.manager.CorrectSeriesMatch)).Methods("PATCH")
 	v1.HandleFunc("/library/tv/{id}/search", s.SearchForSeries()).Methods("POST")
 	v1.HandleFunc("/season/{id}/search", s.SearchForSeason()).Methods("POST")
 	v1.HandleFunc("/episode/{id}/search", s.SearchForEpisode()).Methods("POST")

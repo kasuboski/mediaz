@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { RequestModal } from "@/components/media/RequestModal";
+import { CorrectMetadataMatch } from "@/components/media/CorrectMetadataMatch";
 import { useMovieDetail } from "@/lib/queries";
 import { useState } from "react";
 import { Switch } from "@/components/ui/switch";
@@ -241,6 +242,7 @@ export default function MovieDetail() {
                       />
                     </div>
                   </div>
+                  {movie.id && <CorrectMetadataMatch mediaType="movie" libraryID={movie.id} currentTMDBID={tmdbID} title={movie.title} disabled={isDeleting} />}
                   <Button
                     variant="destructive"
                     className="w-full"

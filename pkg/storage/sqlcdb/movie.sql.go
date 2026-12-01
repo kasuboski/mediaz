@@ -311,7 +311,7 @@ func (q *Queries) GetMovieByPath(ctx context.Context, path sql.NullString) (GetM
 }
 
 const linkMovieMetadata = `-- name: LinkMovieMetadata :exec
-UPDATE movie SET movie_metadata_id = ? WHERE id = ?
+UPDATE movie SET movie_metadata_id = ? WHERE id = ? AND movie_metadata_id IS NULL
 `
 
 type LinkMovieMetadataParams struct {

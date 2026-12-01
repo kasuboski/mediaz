@@ -220,6 +220,11 @@ type Querier interface {
 	ListSeries(ctx context.Context, arg ListSeriesParams) ([]ListSeriesRow, error)
 	ListSeriesMetadata(ctx context.Context) ([]SeriesMetadatum, error)
 	ListSeriesMetadataByStatus(ctx context.Context, status string) ([]SeriesMetadatum, error)
+	RemapEpisodeMetadata(ctx context.Context, arg RemapEpisodeMetadataParams) error
+	RemapSeasonMetadata(ctx context.Context, arg RemapSeasonMetadataParams) error
+	ReplaceMovieMetadata(ctx context.Context, arg ReplaceMovieMetadataParams) (int64, error)
+	ReplaceSeriesMetadata(ctx context.Context, arg ReplaceSeriesMetadataParams) (int64, error)
+	SeriesRemapWouldStrandDownload(ctx context.Context, arg SeriesRemapWouldStrandDownloadParams) (bool, error)
 	UpdateDownloadClient(ctx context.Context, arg UpdateDownloadClientParams) error
 	UpdateEpisodeEpisodeFileID(ctx context.Context, arg UpdateEpisodeEpisodeFileIDParams) error
 	UpdateEpisodeFile(ctx context.Context, arg UpdateEpisodeFileParams) error

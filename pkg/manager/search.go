@@ -190,6 +190,7 @@ func (m MediaManager) SearchForSeason(ctx context.Context, seasonID int64) error
 		return fmt.Errorf("series has no title")
 	}
 
+	ctx = withTVSearchMetadata(ctx, seriesMetadata)
 	seasonNumber := season.Season.SeasonNumber
 	searchType := indexer.TypeTV
 	releases, err := m.executeSearch(ctx, snapshot, TVCategories, indexer.SearchOptions{
@@ -267,6 +268,7 @@ func (m MediaManager) SearchForEpisode(ctx context.Context, episodeID int64) err
 		return fmt.Errorf("series has no title")
 	}
 
+	ctx = withTVSearchMetadata(ctx, seriesMetadata)
 	seasonNumber := season.Season.SeasonNumber
 	episodeNumber := episode.Episode.EpisodeNumber
 	searchType := indexer.TypeTV

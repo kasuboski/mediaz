@@ -198,6 +198,11 @@ func (m MediaManager) refreshSeriesEpisodes(ctx context.Context, series sqlcdb.S
 		return err
 	}
 	series = currentSeries.Series
+	// A manual correction may have landed while TMDB was loading. Do not
+	// populate the corrected library row from the old match's season tree.
+	if !series.SeriesMetadataID.Valid || series.SeriesMetadataID.Int64 != seriesMetadata.ID {
+		return nil
+	}
 	seriesIDInt := series.ID
 	existingSeasons, err := m.seriesStorage.ListSeasons(ctx, storage.SeasonFilter{SeriesID: &seriesIDInt})
 	if err != nil {
@@ -351,6 +356,7 @@ func (m MediaManager) reconcileMissingSeries(ctx context.Context, series sqlcdb.
 		return err
 	}
 
+	ctx = withTVSearchMetadata(ctx, seriesMetadata)
 	releases, err := m.indexerService.SearchIndexers(ctx, snapshot.GetIndexerIDs(), TVCategories, indexer.SearchOptions{
 		Query: seriesMetadata.Title,
 		Type:  ptr.To(indexer.TypeTV),
@@ -1234,7 +1240,18 @@ func (m MediaManager) reconcileDiscoveredEpisodeWithEvidence(ctx context.Context
 		return fmt.Errorf("failed to get season metadata: %w", err)
 	}
 
-	// Step 4: Check if episode already has metadata linked
+	// Reload the episode under the correction lock. Keep both linking and
+	// completion in this critical section so correction cannot unlink in between.
+	unlock := storage.LockTVAdmission(series.Series.ID)
+	defer unlock()
+	current, err := m.seriesStorage.GetEpisodeByID(ctx, episode.Episode.ID)
+	if err != nil {
+		return fmt.Errorf("failed to reload discovered episode: %w", err)
+	}
+	episode = episodeListRow(current)
+	if episode.State != string(storage.EpisodeStateDiscovered) && episode.State != string(storage.EpisodeStateDownloaded) {
+		return nil
+	}
 	if episode.Episode.EpisodeMetadataID.Valid {
 		// Episode already has TMDB metadata linked, transition to completed
 		log.Debug("episode already has TMDB metadata linked, transitioning to completed state")
@@ -1284,14 +1301,14 @@ func (m MediaManager) reconcileDiscoveredEpisodeWithEvidence(ctx context.Context
 		return nil
 	}
 
-	// Step 6: Try to match episode to existing TMDB metadata
-	err = m.matchDiscoveredEpisodeToTMDBMetadataFromDB(ctx, episode, season.Season.ID, episodeNumber, log)
+	// Step 6: Match using the season's current metadata, still under the lock.
+	err = m.matchDiscoveredEpisodeToTMDBMetadataFromDB(ctx, episode, episode.Episode.SeasonID, episodeNumber, log)
 	if err != nil {
 		log.Warn("failed to match discovered episode to TMDB metadata, skipping episode reconciliation", zap.Error(err))
 		return nil
 	}
 
-	// Step 5: Transition episode to completed state since it's now properly linked
+	// Transition to completed while the new link is still protected.
 	err = m.updateEpisodeState(ctx, episode, storage.EpisodeStateCompleted, nil)
 	if err != nil {
 		return fmt.Errorf("failed to update episode state to completed: %w", err)
@@ -1442,8 +1459,7 @@ func (m MediaManager) matchDiscoveredEpisodeToTMDBMetadataFromDB(ctx context.Con
 		}
 	}
 	if existingEpisode != nil {
-		logger.Warn("another episode already linked to this TMDB metadata, skipping link")
-		return nil
+		return fmt.Errorf("episode metadata %d is already linked to episode %d", episodeMeta.ID, existingEpisode.Episode.ID)
 	}
 
 	// Update the episode's episode metadata ID in the database

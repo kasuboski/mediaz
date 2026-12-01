@@ -2166,6 +2166,34 @@ func (mr *MockStorageMockRecorder) ReleaseTVEpisodes(ctx, ids any) *gomock.Call 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseTVEpisodes", reflect.TypeOf((*MockStorage)(nil).ReleaseTVEpisodes), ctx, ids)
 }
 
+// ReplaceMovieMetadata mocks base method.
+func (m *MockStorage) ReplaceMovieMetadata(ctx context.Context, movieID, metadataID int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReplaceMovieMetadata", ctx, movieID, metadataID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReplaceMovieMetadata indicates an expected call of ReplaceMovieMetadata.
+func (mr *MockStorageMockRecorder) ReplaceMovieMetadata(ctx, movieID, metadataID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReplaceMovieMetadata", reflect.TypeOf((*MockStorage)(nil).ReplaceMovieMetadata), ctx, movieID, metadataID)
+}
+
+// ReplaceSeriesMetadata mocks base method.
+func (m *MockStorage) ReplaceSeriesMetadata(ctx context.Context, seriesID int64, metadata sqlcdb.SeriesMetadatum, seasons []storage.SeasonMetadataTree) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReplaceSeriesMetadata", ctx, seriesID, metadata, seasons)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReplaceSeriesMetadata indicates an expected call of ReplaceSeriesMetadata.
+func (mr *MockStorageMockRecorder) ReplaceSeriesMetadata(ctx, seriesID, metadata, seasons any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReplaceSeriesMetadata", reflect.TypeOf((*MockStorage)(nil).ReplaceSeriesMetadata), ctx, seriesID, metadata, seasons)
+}
+
 // ReserveTVEpisodes mocks base method.
 func (m *MockStorage) ReserveTVEpisodes(ctx context.Context, ids []int64) error {
 	m.ctrl.T.Helper()
@@ -2192,6 +2220,21 @@ func (m *MockStorage) RunMigrations(ctx context.Context) error {
 func (mr *MockStorageMockRecorder) RunMigrations(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RunMigrations", reflect.TypeOf((*MockStorage)(nil).RunMigrations), ctx)
+}
+
+// SaveSeriesMetadataTree mocks base method.
+func (m *MockStorage) SaveSeriesMetadataTree(ctx context.Context, series sqlcdb.SeriesMetadatum, seasons []storage.SeasonMetadataTree) (sqlcdb.SeriesMetadatum, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SaveSeriesMetadataTree", ctx, series, seasons)
+	ret0, _ := ret[0].(sqlcdb.SeriesMetadatum)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SaveSeriesMetadataTree indicates an expected call of SaveSeriesMetadataTree.
+func (mr *MockStorageMockRecorder) SaveSeriesMetadataTree(ctx, series, seasons any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveSeriesMetadataTree", reflect.TypeOf((*MockStorage)(nil).SaveSeriesMetadataTree), ctx, series, seasons)
 }
 
 // UpdateDownloadClient mocks base method.
@@ -3231,6 +3274,20 @@ func (mr *MockMovieStorageMockRecorder) ListMoviesByState(ctx any, states ...any
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListMoviesByState", reflect.TypeOf((*MockMovieStorage)(nil).ListMoviesByState), varargs...)
 }
 
+// ReplaceMovieMetadata mocks base method.
+func (m *MockMovieStorage) ReplaceMovieMetadata(ctx context.Context, movieID, metadataID int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReplaceMovieMetadata", ctx, movieID, metadataID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReplaceMovieMetadata indicates an expected call of ReplaceMovieMetadata.
+func (mr *MockMovieStorageMockRecorder) ReplaceMovieMetadata(ctx, movieID, metadataID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReplaceMovieMetadata", reflect.TypeOf((*MockMovieStorage)(nil).ReplaceMovieMetadata), ctx, movieID, metadataID)
+}
+
 // UpdateMovieByID mocks base method.
 func (m *MockMovieStorage) UpdateMovieByID(ctx context.Context, id int64, movie sqlcdb.Movie) error {
 	m.ctrl.T.Helper()
@@ -4099,6 +4156,20 @@ func (mr *MockSeriesStorageMockRecorder) ReleaseTVEpisodes(ctx, ids any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseTVEpisodes", reflect.TypeOf((*MockSeriesStorage)(nil).ReleaseTVEpisodes), ctx, ids)
 }
 
+// ReplaceSeriesMetadata mocks base method.
+func (m *MockSeriesStorage) ReplaceSeriesMetadata(ctx context.Context, seriesID int64, metadata sqlcdb.SeriesMetadatum, seasons []storage.SeasonMetadataTree) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReplaceSeriesMetadata", ctx, seriesID, metadata, seasons)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReplaceSeriesMetadata indicates an expected call of ReplaceSeriesMetadata.
+func (mr *MockSeriesStorageMockRecorder) ReplaceSeriesMetadata(ctx, seriesID, metadata, seasons any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReplaceSeriesMetadata", reflect.TypeOf((*MockSeriesStorage)(nil).ReplaceSeriesMetadata), ctx, seriesID, metadata, seasons)
+}
+
 // ReserveTVEpisodes mocks base method.
 func (m *MockSeriesStorage) ReserveTVEpisodes(ctx context.Context, ids []int64) error {
 	m.ctrl.T.Helper()
@@ -4528,6 +4599,21 @@ func (m *MockSeriesMetadataStorage) ListSeriesMetadataByStatus(ctx context.Conte
 func (mr *MockSeriesMetadataStorageMockRecorder) ListSeriesMetadataByStatus(ctx, status any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListSeriesMetadataByStatus", reflect.TypeOf((*MockSeriesMetadataStorage)(nil).ListSeriesMetadataByStatus), ctx, status)
+}
+
+// SaveSeriesMetadataTree mocks base method.
+func (m *MockSeriesMetadataStorage) SaveSeriesMetadataTree(ctx context.Context, series sqlcdb.SeriesMetadatum, seasons []storage.SeasonMetadataTree) (sqlcdb.SeriesMetadatum, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SaveSeriesMetadataTree", ctx, series, seasons)
+	ret0, _ := ret[0].(sqlcdb.SeriesMetadatum)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SaveSeriesMetadataTree indicates an expected call of SaveSeriesMetadataTree.
+func (mr *MockSeriesMetadataStorageMockRecorder) SaveSeriesMetadataTree(ctx, series, seasons any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveSeriesMetadataTree", reflect.TypeOf((*MockSeriesMetadataStorage)(nil).SaveSeriesMetadataTree), ctx, series, seasons)
 }
 
 // UpdateSeriesMetadata mocks base method.

@@ -6,18 +6,21 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/kasuboski/mediaz/config"
+	"github.com/kasuboski/mediaz/internal/testsupport/faketmdb"
 	"github.com/kasuboski/mediaz/pkg/download"
 	downloadMock "github.com/kasuboski/mediaz/pkg/download/mocks"
 	"github.com/kasuboski/mediaz/pkg/indexer"
 	indexerMock "github.com/kasuboski/mediaz/pkg/indexer/mocks"
 	"github.com/kasuboski/mediaz/pkg/storage"
 	"github.com/kasuboski/mediaz/pkg/storage/sqlcdb"
+	"github.com/kasuboski/mediaz/pkg/tmdb"
 	tmdbMocks "github.com/kasuboski/mediaz/pkg/tmdb/mocks"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -179,7 +182,7 @@ func TestTVActiveDownloadSurvivesAutomationAndQualitySaves(t *testing.T) {
 }
 
 func TestTVConcurrentManualAndSchedulerSearch(t *testing.T) {
-	for _, change := range []string{"none", "selection", "quality"} {
+	for _, change := range []string{"none", "selection", "quality", "metadata match"} {
 		t.Run(change, func(t *testing.T) {
 			ctx, store, series, _, episodes := admissionFixture(t)
 			profile := int64(5)
@@ -206,9 +209,18 @@ func TestTVConcurrentManualAndSchedulerSearch(t *testing.T) {
 				downloadFactory.EXPECT().NewDownloadClient(gomock.Any()).Return(client, nil).Times(1)
 				client.EXPECT().Add(gomock.Any(), gomock.Any()).Return(download.Status{ID: "one-job"}, nil).Times(1)
 			}
-			tmdbClient := tmdbMocks.NewMockITmdb(ctrl)
-			if change != "none" {
-				tmdbClient.EXPECT().TvSeriesDetails(gomock.Any(), int32(1), nil).Return(&http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{}`))}, nil)
+			var tmdbClient tmdb.ITmdb
+			if change == "metadata match" {
+				upstream := httptest.NewServer(faketmdb.New())
+				t.Cleanup(upstream.Close)
+				tmdbClient, err = tmdb.New(upstream.URL, "fake-token")
+				require.NoError(t, err)
+			} else {
+				mock := tmdbMocks.NewMockITmdb(ctrl)
+				tmdbClient = mock
+				if change != "none" {
+					mock.EXPECT().TvSeriesDetails(gomock.Any(), int32(1), nil).Return(&http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{}`))}, nil)
+				}
 			}
 			m := New(tmdbClient, factory, nil, store, downloadFactory, config.Manager{}, config.Config{})
 			require.NoError(t, m.RefreshIndexerSource(ctx, sourceID))
@@ -237,7 +249,9 @@ func TestTVConcurrentManualAndSchedulerSearch(t *testing.T) {
 					t.Fatal("search did not reach provider barrier")
 				}
 			}
-			if change != "none" {
+			if change == "metadata match" {
+				err = m.CorrectSeriesMatch(ctx, series.ID, 2001)
+			} else if change != "none" {
 				patch := SeriesSelectionPatch{}
 				if change == "quality" {
 					id := int64(6)
@@ -246,16 +260,21 @@ func TestTVConcurrentManualAndSchedulerSearch(t *testing.T) {
 					off := false
 					patch.Episodes = []EpisodeSelectionUpdate{{ID: episodes[0].Episode.ID, Monitored: &off}}
 				}
-				_, err := m.UpdateSeriesSelection(ctx, series.ID, patch)
-				require.NoError(t, err)
+				_, err = m.UpdateSeriesSelection(ctx, series.ID, patch)
 			}
 			close(release)
 			wg.Wait()
+			require.NoError(t, err)
 			current, err := store.GetEpisodeByID(ctx, episodes[0].Episode.ID)
 			require.NoError(t, err)
 			expected := sqlcdb.GetEpisodeByIDRow{Episode: episodes[0].Episode, State: sql.NullString{String: "missing", Valid: true}}
 			if change == "selection" {
 				expected.Episode.Monitored = 0
+			}
+			if change == "metadata match" {
+				meta, err := store.GetEpisodeMetadataByTmdbID(ctx, 200111)
+				require.NoError(t, err)
+				expected.Episode.EpisodeMetadataID = sql.NullInt64{Int64: meta.ID, Valid: true}
 			}
 			if change == "none" {
 				expected.State.String = "downloading"

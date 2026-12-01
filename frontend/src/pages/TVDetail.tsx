@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { RequestModal } from "@/components/media/RequestModal";
+import { CorrectMetadataMatch } from "@/components/media/CorrectMetadataMatch";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
@@ -524,16 +525,30 @@ export default function TVDetail() {
           <div className="lg:col-span-1">
             <div className="sticky top-8">
               {show.libraryStatus ? (
-                <Button
-                  variant="destructive"
-                  className="w-full mb-4"
-                  size="lg"
-                  onClick={() => setShowDeleteModal(true)}
-                  disabled={isDeleting}
-                >
-                  <Trash2 className="h-4 w-4 mr-2" />
-                  Delete Series
-                </Button>
+                <div className="mb-4 space-y-3">
+                  {show.id && <CorrectMetadataMatch
+                    mediaType="tv"
+                    libraryID={show.id}
+                    currentTMDBID={tmdbID}
+                    title={show.title}
+                    disabled={isDeleting || savingSelection}
+                    onCorrected={() => {
+                      setSelectionDraft(null);
+                      setMonitorNewSeasonsDraft(null);
+                      setEditAcquisition(false);
+                    }}
+                  />}
+                  <Button
+                    variant="destructive"
+                    className="w-full"
+                    size="lg"
+                    onClick={() => setShowDeleteModal(true)}
+                    disabled={isDeleting}
+                  >
+                    <Trash2 className="h-4 w-4 mr-2" />
+                    Delete Series
+                  </Button>
+                </div>
               ) : (
                 <Button
                   onClick={() => setShowRequestModal(true)}

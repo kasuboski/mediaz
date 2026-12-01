@@ -28,4 +28,13 @@ test('discover and request a fixture TV series, then verify its library metadata
   await page.getByText('Season 1', { exact: true }).click();
   await expect(page.getByText('1 - Episode 1', { exact: true })).toBeVisible();
   await expect(page.getByText('Synthetic episode 1.', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Correct TMDB match' }).click();
+  const match = page.getByRole('dialog', { name: 'Correct TMDB match' });
+  await expect(match.getByRole('textbox', { name: 'Search TMDB by title' })).toHaveValue('Lanterns at Low Tide');
+  await match.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(match.getByRole('radio', { name: /Lanterns at Low Tide.*Current match/ })).toBeDisabled();
+  await expect(match.getByRole('button', { name: 'Use selected match' })).toBeDisabled();
+  await match.getByRole('button', { name: 'Cancel' }).click();
+  await expect(match).toBeHidden();
 });

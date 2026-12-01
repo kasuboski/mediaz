@@ -21,6 +21,15 @@ import (
 // ErrNotFound is returned when a requested entity does not exist.
 var ErrNotFound = errors.New("not found in storage")
 
+// ErrMetadataInUse indicates that the selected match belongs to another library item.
+var ErrMetadataInUse = errors.New("TMDB match is already in the library")
+
+// ErrMetadataNeededForDownload indicates that remapping would strand an active TV import.
+var ErrMetadataNeededForDownload = errors.New("TMDB match would remove metadata needed by an active download")
+
+// ErrSaveSeriesMetadataTree identifies a cache write failure during TV match replacement.
+var ErrSaveSeriesMetadataTree = errors.New("could not save TV metadata tree")
+
 // ErrNotOwned is returned when a referenced child entity exists but does not
 // belong to the series being updated.
 var ErrNotOwned = errors.New("entity not owned by series")
@@ -147,6 +156,7 @@ type MovieStorage interface {
 	DeleteMovieFile(ctx context.Context, id int64) error
 	ListMovieFiles(ctx context.Context) ([]sqlcdb.MovieFile, error)
 	LinkMovieMetadata(ctx context.Context, movieID int64, metadataID int64) error
+	ReplaceMovieMetadata(ctx context.Context, movieID, metadataID int64) error
 }
 
 type MovieMetadataStorage interface {
@@ -347,6 +357,8 @@ type SeriesStorage interface {
 	CountLibraryShowsByState(ctx context.Context) ([]sqlcdb.CountLibraryShowsByStateRow, error)
 	UpdateSeriesState(ctx context.Context, id int64, state SeriesState, metadata *TransitionStateMetadata) error
 	LinkSeriesMetadata(ctx context.Context, seriesID int64, metadataID int64) error
+	// ReplaceSeriesMetadata saves the fresh tree and remaps the library match in one transaction.
+	ReplaceSeriesMetadata(ctx context.Context, seriesID int64, metadata sqlcdb.SeriesMetadatum, seasons []SeasonMetadataTree) error
 	UpdateSeriesByID(ctx context.Context, id int64, series sqlcdb.Series) error
 
 	GetSeasonByID(ctx context.Context, id int64) (sqlcdb.GetSeasonByIDRow, error)
@@ -389,7 +401,14 @@ type SeriesStorage interface {
 	ListEpisodeFiles(ctx context.Context) ([]sqlcdb.EpisodeFile, error)
 }
 
+// SeasonMetadataTree groups a season and its episodes for an atomic metadata save.
+type SeasonMetadataTree struct {
+	Season   sqlcdb.SeasonMetadatum
+	Episodes []sqlcdb.EpisodeMetadatum
+}
+
 type SeriesMetadataStorage interface {
+	SaveSeriesMetadataTree(ctx context.Context, series sqlcdb.SeriesMetadatum, seasons []SeasonMetadataTree) (sqlcdb.SeriesMetadatum, error)
 	CreateSeriesMetadata(ctx context.Context, SeriesMeta sqlcdb.SeriesMetadatum) (int64, error)
 	UpdateSeriesMetadata(ctx context.Context, metadata sqlcdb.SeriesMetadatum) error
 	DeleteSeriesMetadata(ctx context.Context, id int64) error
