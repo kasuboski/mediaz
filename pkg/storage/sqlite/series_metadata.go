@@ -16,28 +16,37 @@ func (s *SQLite) SaveSeriesMetadataTree(ctx context.Context, series sqlcdb.Serie
 	var saved sqlcdb.SeriesMetadatum
 	err := s.withTx(ctx, func(q *sqlcdb.Queries) error {
 		writer := &SQLite{Queries: q}
-		id, err := writer.CreateSeriesMetadata(ctx, series)
+		id, err := writer.saveSeriesMetadataTree(ctx, series, seasons)
 		if err != nil {
 			return err
-		}
-		for _, child := range seasons {
-			season := child.Season
-			season.SeriesMetadataID = id
-			seasonID, err := writer.CreateSeasonMetadata(ctx, season)
-			if err != nil {
-				return fmt.Errorf("save season %d: %w", season.Number, err)
-			}
-			for _, episode := range child.Episodes {
-				episode.SeasonMetadataID = seasonID
-				if _, err := writer.CreateEpisodeMetadata(ctx, episode); err != nil {
-					return fmt.Errorf("save season %d episode %d: %w", season.Number, episode.Number, err)
-				}
-			}
 		}
 		saved, err = writer.GetSeriesMetadataByID(ctx, id)
 		return err
 	})
 	return saved, err
+}
+
+// saveSeriesMetadataTree writes through the caller's transaction-bound queries.
+func (s *SQLite) saveSeriesMetadataTree(ctx context.Context, series sqlcdb.SeriesMetadatum, seasons []storage.SeasonMetadataTree) (int64, error) {
+	id, err := s.CreateSeriesMetadata(ctx, series)
+	if err != nil {
+		return 0, err
+	}
+	for _, child := range seasons {
+		season := child.Season
+		season.SeriesMetadataID = id
+		seasonID, err := s.CreateSeasonMetadata(ctx, season)
+		if err != nil {
+			return 0, fmt.Errorf("save season %d: %w", season.Number, err)
+		}
+		for _, episode := range child.Episodes {
+			episode.SeasonMetadataID = seasonID
+			if _, err := s.CreateEpisodeMetadata(ctx, episode); err != nil {
+				return 0, fmt.Errorf("save season %d episode %d: %w", season.Number, episode.Number, err)
+			}
+		}
+	}
+	return id, nil
 }
 
 // CreateSeriesMetadata upserts the given series metadata keyed by tmdb_id.

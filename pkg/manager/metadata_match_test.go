@@ -3,11 +3,16 @@ package manager
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"math"
 	"net/http"
 	"testing"
 
 	"github.com/kasuboski/mediaz/internal/testsupport/faketmdb"
+	"github.com/kasuboski/mediaz/pkg/download"
+	downloadMocks "github.com/kasuboski/mediaz/pkg/download/mocks"
+	"github.com/kasuboski/mediaz/pkg/library"
+	libraryMocks "github.com/kasuboski/mediaz/pkg/library/mocks"
 	"github.com/kasuboski/mediaz/pkg/ptr"
 	"github.com/kasuboski/mediaz/pkg/storage"
 	"github.com/kasuboski/mediaz/pkg/storage/sqlcdb"
@@ -138,6 +143,115 @@ func TestCorrectSeriesMatchRejectsIncompleteCachedTarget(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(20011), got.Seasons[1].TMDBID)
 	require.Equal(t, before.Seasons[1].Episodes[0].ID, got.Seasons[1].Episodes[0].ID)
+}
+
+func TestCorrectSeriesMatchIgnoresObsoleteCachedChildren(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		season, episode int64
+		pack            bool
+	}{
+		{name: "obsolete season", season: 9, episode: 1, pack: true},
+		{name: "obsolete episode", season: 1, episode: 9},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, ctx := fakeTMDBTVManager(t, faketmdb.New())
+			nullID := func(id int64) sql.NullInt64 { return sql.NullInt64{Int64: id, Valid: true} }
+			old, err := m.GetSeriesMetadata(ctx, 2002)
+			require.NoError(t, err)
+			target, err := m.GetSeriesMetadata(ctx, 2001)
+			require.NoError(t, err)
+			meta := m.seriesMetaStorage
+			originalSeason, err := meta.GetSeasonMetadataByTmdbID(ctx, 20021)
+			require.NoError(t, err)
+			oldSeason := originalSeason.ID
+			if tc.pack {
+				oldSeason, err = meta.CreateSeasonMetadata(ctx, sqlcdb.SeasonMetadatum{SeriesMetadataID: old.ID, TmdbID: 99001, Number: tc.season})
+				require.NoError(t, err)
+			}
+			oldEpisode, err := meta.CreateEpisodeMetadata(ctx, sqlcdb.EpisodeMetadatum{SeasonMetadataID: oldSeason, TmdbID: 99002, Number: tc.episode})
+			require.NoError(t, err)
+			targetSeason, err := meta.GetSeasonMetadataByTmdbID(ctx, 20011)
+			require.NoError(t, err)
+			if tc.pack {
+				staleSeason, err := meta.CreateSeasonMetadata(ctx, sqlcdb.SeasonMetadatum{SeriesMetadataID: target.ID, TmdbID: 99003, Number: tc.season})
+				require.NoError(t, err)
+				targetSeason, err = meta.GetSeasonMetadataByID(ctx, staleSeason)
+				require.NoError(t, err)
+			}
+			staleEpisode, err := meta.CreateEpisodeMetadata(ctx, sqlcdb.EpisodeMetadatum{SeasonMetadataID: targetSeason.ID, TmdbID: 99004, Number: tc.episode})
+			require.NoError(t, err)
+			cachedEpisode, err := meta.GetEpisodeMetadataByID(ctx, staleEpisode)
+			require.NoError(t, err)
+
+			store := m.seriesStorage
+			id, err := store.CreateSeries(ctx, sqlcdb.Series{SeriesMetadataID: nullID(old.ID), QualityProfileID: 4}, storage.SeriesStateDiscovered)
+			require.NoError(t, err)
+			seasonID, err := store.CreateSeason(ctx, sqlcdb.Season{SeriesID: id, SeasonNumber: tc.season, SeasonMetadataID: nullID(oldSeason)}, storage.SeasonStateMissing)
+			require.NoError(t, err)
+			episodeID, err := store.CreateEpisode(ctx, sqlcdb.Episode{SeasonID: seasonID, EpisodeNumber: tc.episode, EpisodeMetadataID: nullID(oldEpisode)}, storage.EpisodeStateMissing)
+			require.NoError(t, err)
+			dc, err := m.CreateDownloadClient(ctx, AddDownloadClientRequest{DownloadClient: sqlcdb.DownloadClient{Type: "torrent", Implementation: "transmission", Host: "localhost", Scheme: "http"}})
+			require.NoError(t, err)
+			const job = "existing-download"
+			require.NoError(t, store.UpdateEpisodeState(ctx, episodeID, storage.EpisodeStateDownloading, &storage.TransitionStateMetadata{
+				DownloadID: ptr.To(job), DownloadClientID: &dc.ID, IsEntireSeasonDownload: &tc.pack,
+			}))
+			beforeSeries, err := store.GetSeriesByID(ctx, id)
+			require.NoError(t, err)
+			beforeSeason, err := store.GetSeasonByID(ctx, seasonID)
+			require.NoError(t, err)
+			beforeEpisode, err := store.GetEpisodeByID(ctx, episodeID)
+			require.NoError(t, err)
+			require.ErrorIs(t, m.CorrectSeriesMatch(ctx, id, 2001), storage.ErrMetadataNeededForDownload)
+			unchangedSeries, err := store.GetSeriesByID(ctx, id)
+			require.NoError(t, err)
+			require.Equal(t, beforeSeries, unchangedSeries)
+			unchangedSeason, err := store.GetSeasonByID(ctx, seasonID)
+			require.NoError(t, err)
+			require.Equal(t, beforeSeason, unchangedSeason)
+			unchangedEpisode, err := store.GetEpisodeByID(ctx, episodeID)
+			require.NoError(t, err)
+			require.Equal(t, beforeEpisode, unchangedEpisode)
+
+			ctrl := gomock.NewController(t)
+			client := downloadMocks.NewMockDownloadClient(ctrl)
+			factory := downloadMocks.NewMockFactory(ctrl)
+			lib := libraryMocks.NewMockLibrary(ctrl)
+			m.downloadClientService.factory, m.library = factory, lib
+			filePath := fmt.Sprintf("Show.S%02dE%02d.mkv", tc.season, tc.episode)
+			factory.EXPECT().NewDownloadClient(dc).Return(client, nil)
+			client.EXPECT().Get(ctx, download.GetRequest{ID: job}).Return(download.Status{Done: true, FilePaths: []string{filePath}}, nil)
+			lib.EXPECT().AddEpisode(ctx, old.Title, tc.season, filePath).Return(library.EpisodeFile{RelativePath: filePath, Size: 123}, nil)
+			require.NoError(t, m.ReconcileDownloadingSeries(ctx, newReconcileSnapshot(nil, []sqlcdb.DownloadClient{dc})))
+			imported, err := store.GetEpisodeByID(ctx, episodeID)
+			require.NoError(t, err)
+			require.Equal(t, string(storage.EpisodeStateDownloaded), imported.State.String)
+			require.True(t, imported.Episode.EpisodeFileID.Valid)
+
+			require.NoError(t, m.CorrectSeriesMatch(ctx, id, 2001))
+			gotSeason, err := store.GetSeasonByID(ctx, seasonID)
+			require.NoError(t, err)
+			if tc.pack {
+				beforeSeason.Season.SeasonMetadataID = sql.NullInt64{}
+			} else {
+				beforeSeason.Season.SeasonMetadataID = nullID(targetSeason.ID)
+			}
+			require.Equal(t, beforeSeason, gotSeason)
+			gotEpisode, err := store.GetEpisodeByID(ctx, episodeID)
+			require.NoError(t, err)
+			imported.Episode.EpisodeMetadataID = sql.NullInt64{}
+			require.Equal(t, imported, gotEpisode)
+			retainedEpisode, err := meta.GetEpisodeMetadataByID(ctx, staleEpisode)
+			require.NoError(t, err)
+			require.Equal(t, cachedEpisode, retainedEpisode)
+			if tc.pack {
+				retainedSeason, err := meta.GetSeasonMetadataByID(ctx, targetSeason.ID)
+				require.NoError(t, err)
+				require.Equal(t, targetSeason, retainedSeason)
+			}
+		})
+	}
 }
 
 func TestDiscoveredEpisodeReconcileDiscardsPreCorrectionLink(t *testing.T) {

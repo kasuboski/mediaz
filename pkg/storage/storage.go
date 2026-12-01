@@ -27,6 +27,9 @@ var ErrMetadataInUse = errors.New("TMDB match is already in the library")
 // ErrMetadataNeededForDownload indicates that remapping would strand an active TV import.
 var ErrMetadataNeededForDownload = errors.New("TMDB match would remove metadata needed by an active download")
 
+// ErrSaveSeriesMetadataTree identifies a cache write failure during TV match replacement.
+var ErrSaveSeriesMetadataTree = errors.New("could not save TV metadata tree")
+
 // ErrNotOwned is returned when a referenced child entity exists but does not
 // belong to the series being updated.
 var ErrNotOwned = errors.New("entity not owned by series")
@@ -354,7 +357,8 @@ type SeriesStorage interface {
 	CountLibraryShowsByState(ctx context.Context) ([]sqlcdb.CountLibraryShowsByStateRow, error)
 	UpdateSeriesState(ctx context.Context, id int64, state SeriesState, metadata *TransitionStateMetadata) error
 	LinkSeriesMetadata(ctx context.Context, seriesID int64, metadataID int64) error
-	ReplaceSeriesMetadata(ctx context.Context, seriesID, metadataID int64) error
+	// ReplaceSeriesMetadata saves the fresh tree and remaps the library match in one transaction.
+	ReplaceSeriesMetadata(ctx context.Context, seriesID int64, metadata sqlcdb.SeriesMetadatum, seasons []SeasonMetadataTree) error
 	UpdateSeriesByID(ctx context.Context, id int64, series sqlcdb.Series) error
 
 	GetSeasonByID(ctx context.Context, id int64) (sqlcdb.GetSeasonByIDRow, error)

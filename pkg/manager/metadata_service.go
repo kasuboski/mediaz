@@ -160,20 +160,32 @@ func (ms MetadataService) UpdateSeriesMetadataFromTMDB(ctx context.Context, tmdb
 }
 
 func (ms MetadataService) loadSeriesMetadata(ctx context.Context, tmdbID int64) (*sqlcdb.SeriesMetadatum, error) {
+	series, seasons, err := ms.fetchSeriesMetadataTree(ctx, tmdbID)
+	if err != nil {
+		return nil, err
+	}
+	created, err := ms.seriesMetaStorage.SaveSeriesMetadataTree(ctx, series, seasons)
+	if err != nil {
+		return nil, fmt.Errorf("save TV metadata tree for TMDB ID %d: %w", tmdbID, err)
+	}
+	return &created, nil
+}
+
+func (ms MetadataService) fetchSeriesMetadataTree(ctx context.Context, tmdbID int64) (sqlcdb.SeriesMetadatum, []storage.SeasonMetadataTree, error) {
 	log := logger.FromCtx(ctx)
 	details, err := ms.tmdb.GetSeriesDetails(ctx, int(tmdbID))
 	if err != nil {
 		log.Error("failed to get series details", zap.Error(err))
-		return nil, err
+		return sqlcdb.SeriesMetadatum{}, nil, err
 	}
 
 	if details == nil || int64(details.ID) != tmdbID || details.Name == "" {
-		return nil, fmt.Errorf("invalid TV details for TMDB ID %d", tmdbID)
+		return sqlcdb.SeriesMetadatum{}, nil, fmt.Errorf("invalid TV details for TMDB ID %d", tmdbID)
 	}
 	series, err := FromSeriesDetails(*details)
 	if err != nil {
 		log.Error("failed to parse series details", zap.Error(err))
-		return nil, err
+		return sqlcdb.SeriesMetadatum{}, nil, err
 	}
 
 	if extIDs, err := ms.fetchExternalIDs(ctx, tmdbID); err == nil && extIDs != nil {
@@ -192,12 +204,7 @@ func (ms MetadataService) loadSeriesMetadata(ctx context.Context, tmdbID int64) 
 		}
 		seasons = append(seasons, child)
 	}
-
-	created, err := ms.seriesMetaStorage.SaveSeriesMetadataTree(ctx, series, seasons)
-	if err != nil {
-		return nil, fmt.Errorf("save TV metadata tree for TMDB ID %d: %w", tmdbID, err)
-	}
-	return &created, nil
+	return series, seasons, nil
 }
 
 func (ms MetadataService) fetchExternalIDs(ctx context.Context, tmdbID int64) (*string, error) {

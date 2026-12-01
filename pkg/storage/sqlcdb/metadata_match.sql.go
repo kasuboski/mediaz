@@ -15,12 +15,18 @@ UPDATE episode
 SET episode_metadata_id = (
     SELECT em.id FROM episode_metadata em JOIN season s ON s.season_metadata_id = em.season_metadata_id
     WHERE s.id = episode.season_id AND em.number = episode.episode_number
+        AND em.tmdb_id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
 )
-WHERE season_id IN (SELECT s.id FROM season s WHERE s.series_id = ?1)
+WHERE season_id IN (SELECT s.id FROM season s WHERE s.series_id = ?2)
 `
 
-func (q *Queries) RemapEpisodeMetadata(ctx context.Context, seriesID int64) error {
-	_, err := q.db.ExecContext(ctx, remapEpisodeMetadata, seriesID)
+type RemapEpisodeMetadataParams struct {
+	EpisodeTmdbIds string
+	SeriesID       int64
+}
+
+func (q *Queries) RemapEpisodeMetadata(ctx context.Context, arg RemapEpisodeMetadataParams) error {
+	_, err := q.db.ExecContext(ctx, remapEpisodeMetadata, arg.EpisodeTmdbIds, arg.SeriesID)
 	return err
 }
 
@@ -29,17 +35,19 @@ UPDATE season
 SET season_metadata_id = (
     SELECT sm.id FROM season_metadata sm
     WHERE sm.series_metadata_id = ?1 AND sm.number = season.season_number
+        AND sm.tmdb_id IN (SELECT value FROM json_each(CAST(?2 AS TEXT)))
 )
-WHERE series_id = ?2
+WHERE series_id = ?3
 `
 
 type RemapSeasonMetadataParams struct {
-	MetadataID int64
-	SeriesID   int64
+	MetadataID    int64
+	SeasonTmdbIds string
+	SeriesID      int64
 }
 
 func (q *Queries) RemapSeasonMetadata(ctx context.Context, arg RemapSeasonMetadataParams) error {
-	_, err := q.db.ExecContext(ctx, remapSeasonMetadata, arg.MetadataID, arg.SeriesID)
+	_, err := q.db.ExecContext(ctx, remapSeasonMetadata, arg.MetadataID, arg.SeasonTmdbIds, arg.SeriesID)
 	return err
 }
 
@@ -83,8 +91,10 @@ SELECT CAST(EXISTS (
     JOIN episode e ON e.season_id = s.id
     JOIN episode_transition et ON et.episode_id = e.id AND et.most_recent = 1
     LEFT JOIN season_metadata sm ON sm.series_metadata_id = ?1 AND sm.number = s.season_number
+        AND sm.tmdb_id IN (SELECT value FROM json_each(CAST(?2 AS TEXT)))
     LEFT JOIN episode_metadata em ON em.season_metadata_id = sm.id AND em.number = e.episode_number
-    WHERE s.series_id = ?2
+        AND em.tmdb_id IN (SELECT value FROM json_each(CAST(?3 AS TEXT)))
+    WHERE s.series_id = ?4
       AND et.to_state = 'downloading' AND et.download_id <> '' AND et.download_client_id IS NOT NULL
       AND ((s.season_metadata_id IS NOT NULL AND sm.id IS NULL)
         OR (e.episode_metadata_id IS NOT NULL AND em.id IS NULL))
@@ -92,12 +102,19 @@ SELECT CAST(EXISTS (
 `
 
 type SeriesRemapWouldStrandDownloadParams struct {
-	MetadataID int64
-	SeriesID   int64
+	MetadataID     int64
+	SeasonTmdbIds  string
+	EpisodeTmdbIds string
+	SeriesID       int64
 }
 
 func (q *Queries) SeriesRemapWouldStrandDownload(ctx context.Context, arg SeriesRemapWouldStrandDownloadParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, seriesRemapWouldStrandDownload, arg.MetadataID, arg.SeriesID)
+	row := q.db.QueryRowContext(ctx, seriesRemapWouldStrandDownload,
+		arg.MetadataID,
+		arg.SeasonTmdbIds,
+		arg.EpisodeTmdbIds,
+		arg.SeriesID,
+	)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err

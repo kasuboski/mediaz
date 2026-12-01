@@ -54,11 +54,6 @@ func TestReplaceSeriesMetadataRemapsExistingOrdinalsAtomically(t *testing.T) {
 	db, err := New(ctx, ":memory:")
 	require.NoError(t, err)
 	s := db.(*SQLite)
-	createMeta := func(tmdbID int64) int64 {
-		id, err := s.CreateSeriesMetadata(ctx, sqlcdb.SeriesMetadatum{TmdbID: tmdbID, Title: "A series"})
-		require.NoError(t, err)
-		return id
-	}
 	createSeasonMeta := func(parent, tmdbID, number int64) int64 {
 		id, err := s.CreateSeasonMetadata(ctx, sqlcdb.SeasonMetadatum{SeriesMetadataID: parent, TmdbID: tmdbID, Number: number})
 		require.NoError(t, err)
@@ -69,15 +64,33 @@ func TestReplaceSeriesMetadataRemapsExistingOrdinalsAtomically(t *testing.T) {
 		require.NoError(t, err)
 		return id
 	}
-	old, target := createMeta(900), createMeta(901)
+	old, err := s.CreateSeriesMetadata(ctx, sqlcdb.SeriesMetadatum{TmdbID: 900, Title: "Old series"})
+	require.NoError(t, err)
+	fresh := sqlcdb.SeriesMetadatum{TmdbID: 901, Title: "Fresh title"}
+	freshSeasons := []storage.SeasonMetadataTree{
+		{Season: sqlcdb.SeasonMetadatum{TmdbID: 9010, Number: 0}, Episodes: []sqlcdb.EpisodeMetadatum{{TmdbID: 90101, Number: 1}, {TmdbID: 90102, Number: 2}}},
+		{Season: sqlcdb.SeasonMetadatum{TmdbID: 9011, Number: 1}}, // New metadata has no local row yet.
+	}
+	cached := fresh
+	cached.Title = "Cached title"
+	cached, err = s.SaveSeriesMetadataTree(ctx, cached, freshSeasons)
+	require.NoError(t, err)
+	replace := func(id int64) error { return s.ReplaceSeriesMetadata(ctx, id, fresh, freshSeasons) }
+	assertCacheUnchanged := func() {
+		t.Helper()
+		got, err := s.GetSeriesMetadataByID(ctx, cached.ID)
+		require.NoError(t, err)
+		require.Equal(t, cached, got)
+	}
 	oldSpecials := createSeasonMeta(old, 9000, 0)
 	oldSeason := createSeasonMeta(old, 9002, 2)
 	oldEpisode := createEpisodeMeta(oldSpecials, 90001, 1)
 	oldUnmatchedEpisode := createEpisodeMeta(oldSpecials, 90002, 8)
-	targetSpecials := createSeasonMeta(target, 9010, 0)
-	createSeasonMeta(target, 9011, 1) // New metadata has no local row yet.
-	targetEpisode := createEpisodeMeta(targetSpecials, 90101, 1)
-	createEpisodeMeta(targetSpecials, 90102, 2)
+	createSeasonMeta(cached.ID, 9012, 2) // Cached obsolete season must not satisfy the import guard.
+	targetSpecials, err := s.GetSeasonMetadataByTmdbID(ctx, 9010)
+	require.NoError(t, err)
+	targetEpisode, err := s.GetEpisodeMetadataByTmdbID(ctx, 90101)
+	require.NoError(t, err)
 	file, err := s.CreateEpisodeFile(ctx, sqlcdb.EpisodeFile{RelativePath: sql.NullString{String: "Existing/s00e01.mkv", Valid: true}, Size: 123})
 	require.NoError(t, err)
 	id, err := s.CreateSeriesTree(ctx, sqlcdb.Series{
@@ -105,12 +118,26 @@ func TestReplaceSeriesMetadataRemapsExistingOrdinalsAtomically(t *testing.T) {
 	}
 	before, seasons, episodes := get()
 
+	_, err = s.db.ExecContext(ctx, `CREATE TRIGGER block_child BEFORE INSERT ON episode_metadata BEGIN SELECT RAISE(ABORT, 'blocked child'); END`)
+	require.NoError(t, err)
+	err = replace(id)
+	require.ErrorIs(t, err, storage.ErrSaveSeriesMetadataTree)
+	require.ErrorContains(t, err, "blocked child")
+	assertCacheUnchanged()
+	got, gotSeasons, gotEpisodes := get()
+	require.Equal(t, before, got)
+	require.Equal(t, seasons, gotSeasons)
+	require.Equal(t, episodes, gotEpisodes)
+	_, err = s.db.ExecContext(ctx, `DROP TRIGGER block_child`)
+	require.NoError(t, err)
+
 	for _, tc := range []struct{ table, column string }{{"season", "season_metadata_id"}, {"episode", "episode_metadata_id"}} {
 		// A failure anywhere after the parent update must roll back the whole match.
 		_, err := s.db.ExecContext(ctx, `CREATE TRIGGER block_remap BEFORE UPDATE OF `+tc.column+` ON `+tc.table+`
 			BEGIN SELECT RAISE(ABORT, 'blocked remap'); END`)
 		require.NoError(t, err)
-		require.ErrorContains(t, s.ReplaceSeriesMetadata(ctx, id, target), "blocked remap")
+		require.ErrorContains(t, replace(id), "blocked remap")
+		assertCacheUnchanged()
 		got, gotSeasons, gotEpisodes := get()
 		require.Equal(t, before, got)
 		require.Equal(t, seasons, gotSeasons)
@@ -119,7 +146,8 @@ func TestReplaceSeriesMetadataRemapsExistingOrdinalsAtomically(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	require.ErrorIs(t, s.ReplaceSeriesMetadata(ctx, 999, target), storage.ErrNotFound)
+	require.ErrorIs(t, replace(999), storage.ErrNotFound)
+	assertCacheUnchanged()
 	clientID, err := s.CreateDownloadClient(ctx, sqlcdb.DownloadClient{Type: "torrent", Implementation: "transmission", Host: "localhost", Scheme: "http"})
 	require.NoError(t, err)
 	downloadID, pack := "active-download", true
@@ -129,25 +157,33 @@ func TestReplaceSeriesMetadataRemapsExistingOrdinalsAtomically(t *testing.T) {
 	unmatchedID := episodes[1].Episode.ID
 	require.NoError(t, s.UpdateEpisodeState(ctx, unmatchedID, storage.EpisodeStateDownloading, active))
 	before, seasons, episodes = get()
-	require.ErrorIs(t, s.ReplaceSeriesMetadata(ctx, id, target), storage.ErrMetadataNeededForDownload, "season-pack file matching also needs episode metadata")
+	require.ErrorIs(t, replace(id), storage.ErrMetadataNeededForDownload, "season-pack file matching also needs episode metadata")
+	assertCacheUnchanged()
 	rejected, rejectedSeasons, rejectedEpisodes := get()
 	require.Equal(t, before, rejected)
 	require.Equal(t, seasons, rejectedSeasons)
 	require.Equal(t, episodes, rejectedEpisodes)
 	require.NoError(t, s.UpdateEpisodeState(ctx, unmatchedID, storage.EpisodeStateDownloaded, nil))
 	require.NoError(t, s.UpdateEpisodeState(ctx, seasonOnlyID, storage.EpisodeStateDownloading, active))
-	require.ErrorIs(t, s.ReplaceSeriesMetadata(ctx, id, target), storage.ErrMetadataNeededForDownload, "the pack also needs its season metadata")
+	require.ErrorIs(t, replace(id), storage.ErrMetadataNeededForDownload, "the pack also needs its season metadata")
+	assertCacheUnchanged()
 	require.NoError(t, s.UpdateEpisodeState(ctx, seasonOnlyID, storage.EpisodeStateDownloaded, nil))
 	pack = false
 	require.NoError(t, s.UpdateEpisodeState(ctx, episodes[0].Episode.ID, storage.EpisodeStateDownloading, active))
 	before, seasons, episodes = get()
-	require.NoError(t, s.ReplaceSeriesMetadata(ctx, id, target), "does not block an active episode whose metadata can be remapped")
+	require.NoError(t, replace(id), "does not block an active episode whose metadata can be remapped")
+	updated, err := s.GetSeriesMetadataByID(ctx, cached.ID)
+	require.NoError(t, err)
+	require.True(t, updated.LastInfoSync.Valid)
+	cached.Title = fresh.Title
+	cached.LastInfoSync = updated.LastInfoSync
+	require.Equal(t, cached, updated)
 	require.NoError(t, s.LinkSeriesMetadata(ctx, id, old), "late discovery cannot overwrite the corrected series")
-	got, gotSeasons, gotEpisodes := get()
-	before.Series.SeriesMetadataID = matchID(target)
-	seasons[0].Season.SeasonMetadataID = matchID(targetSpecials)
+	got, gotSeasons, gotEpisodes = get()
+	before.Series.SeriesMetadataID = matchID(cached.ID)
+	seasons[0].Season.SeasonMetadataID = matchID(targetSpecials.ID)
 	seasons[1].Season.SeasonMetadataID = sql.NullInt64{}
-	episodes[0].Episode.EpisodeMetadataID = matchID(targetEpisode)
+	episodes[0].Episode.EpisodeMetadataID = matchID(targetEpisode.ID)
 	episodes[1].Episode.EpisodeMetadataID = sql.NullInt64{}
 	require.Equal(t, before, got)
 	require.Equal(t, seasons, gotSeasons)

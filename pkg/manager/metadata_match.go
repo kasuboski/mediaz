@@ -36,13 +36,17 @@ func (m MediaManager) CorrectSeriesMatch(ctx context.Context, seriesID, tmdbID i
 	}
 	// A cached parent may predate atomic tree writes. Require a complete fetch
 	// before deciding that an unmatched local ordinal really has no metadata.
-	meta, err := m.RefreshSeriesMetadataFromTMDB(ctx, tmdbID)
+	meta, seasons, err := m.metadataService.fetchSeriesMetadataTree(ctx, tmdbID)
 	if err != nil {
 		return metadataMatchLoadError(err)
 	}
 	unlock := storage.LockTVAdmission(seriesID)
 	defer unlock()
-	return m.seriesStorage.ReplaceSeriesMetadata(ctx, seriesID, meta.ID)
+	err = m.seriesStorage.ReplaceSeriesMetadata(ctx, seriesID, meta, seasons)
+	if errors.Is(err, storage.ErrSaveSeriesMetadataTree) {
+		return metadataMatchLoadError(err)
+	}
+	return err
 }
 
 func validateMatchIDs(id, tmdbID int64) error {
