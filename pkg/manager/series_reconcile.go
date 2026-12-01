@@ -198,6 +198,11 @@ func (m MediaManager) refreshSeriesEpisodes(ctx context.Context, series sqlcdb.S
 		return err
 	}
 	series = currentSeries.Series
+	// A manual correction may have landed while TMDB was loading. Do not
+	// populate the corrected library row from the old match's season tree.
+	if !series.SeriesMetadataID.Valid || series.SeriesMetadataID.Int64 != seriesMetadata.ID {
+		return nil
+	}
 	seriesIDInt := series.ID
 	existingSeasons, err := m.seriesStorage.ListSeasons(ctx, storage.SeasonFilter{SeriesID: &seriesIDInt})
 	if err != nil {
@@ -1285,7 +1290,9 @@ func (m MediaManager) reconcileDiscoveredEpisodeWithEvidence(ctx context.Context
 	}
 
 	// Step 6: Try to match episode to existing TMDB metadata
+	unlock := storage.LockTVAdmission(series.Series.ID)
 	err = m.matchDiscoveredEpisodeToTMDBMetadataFromDB(ctx, episode, season.Season.ID, episodeNumber, log)
+	unlock()
 	if err != nil {
 		log.Warn("failed to match discovered episode to TMDB metadata, skipping episode reconciliation", zap.Error(err))
 		return nil

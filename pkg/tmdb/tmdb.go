@@ -46,6 +46,9 @@ func SetRequestAPIKey(apiKey string) func(ctx context.Context, req *http.Request
 	}
 }
 
+// ErrTitleNotFound indicates TMDB returned 404 for a movie or TV title.
+var ErrTitleNotFound = errors.New("title not found on TMDB")
+
 func (m TMDBClient) GetMovieDetails(ctx context.Context, tmdbID int) (*MediaDetails, error) {
 	res, err := m.ClientInterface.MovieDetails(ctx, int32(tmdbID), nil)
 	if err != nil {
@@ -71,6 +74,12 @@ func (m TMDBClient) GetSeriesDetails(ctx context.Context, tmdbID int) (*SeriesDe
 		return nil, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return nil, ErrTitleNotFound
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("unexpected TV details status: %d", res.StatusCode)
+	}
 	b, err := io.ReadAll(res.Body)
 	if err != nil {
 		log.Debug("failed to read series details", zap.Error(err))
@@ -158,6 +167,9 @@ func (t TvSeasonDetails) ToSeason() Season {
 }
 
 func parseMediaDetailsResponse(res *http.Response) (*MediaDetails, error) {
+	if res.StatusCode == http.StatusNotFound {
+		return nil, ErrTitleNotFound
+	}
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("unexpected media query status status: %s", res.Status)
 	}

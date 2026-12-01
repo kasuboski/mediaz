@@ -101,7 +101,7 @@ UPDATE movie SET monitored = ? WHERE id = ?;
 UPDATE movie SET quality_profile_id = ? WHERE id = ?;
 
 -- name: LinkMovieMetadata :exec
-UPDATE movie SET movie_metadata_id = ? WHERE id = ?;
+UPDATE movie SET movie_metadata_id = ? WHERE id = ? AND movie_metadata_id IS NULL;
 
 -- name: DeactivateMovieTransition :one
 UPDATE movie_transition

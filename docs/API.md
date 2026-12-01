@@ -30,6 +30,13 @@ Base path: `/api/v1`
 - Status: 200 OK
 - Response: `{ "response": Movie }`
 
+#### PATCH /library/movies/{id}/metadata-match
+- `id` is the positive internal library movie ID, not the old TMDB ID.
+- Request (JSON): `{ "tmdbID": 1001 }`, a positive 32-bit integer chosen from movie discovery.
+- Status: 200 OK; response: `{ "response": { "id": 42, "tmdbID": 1001 } }`. Use the new TMDB ID in the detail URL.
+- Preserves the library row, file/path, monitoring, quality profile and state/history. Selecting the same match is safe.
+- Errors: 400 for invalid input, 404 for a missing library item or TMDB title, 409 if another library movie already uses the match, 502 if the match metadata cannot be loaded.
+
 #### GET /movie/{tmdbID}
 - Path Parameter: `tmdbID` (integer)
 - Status: 200 OK
@@ -58,6 +65,10 @@ Base path: `/api/v1`
 - Request (JSON): `{ "tmdbID": int, "qualityProfileID": int }`
 - Status: 200 OK
 - Response: `{ "response": Series }`
+
+#### PATCH /library/tv/{id}/metadata-match
+- Same contract as movie correction, using the internal library series ID and a TMDB ID from TV discovery.
+- Atomically changes the series metadata and remaps existing seasons and episodes by their stored numbers, not by title or TMDB ID. Unmatched local seasons/episodes keep their files, policy and history, but no longer point to metadata from the old match.
 
 #### GET /tv/{tmdbID}
 - Path Parameter: `tmdbID` (integer)

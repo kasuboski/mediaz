@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -79,6 +80,9 @@ func (ms MetadataService) loadMovieMetadata(ctx context.Context, tmdbID int64) (
 		return nil, err
 	}
 
+	if det == nil || int64(det.ID) != tmdbID || det.Title == nil || *det.Title == "" {
+		return nil, fmt.Errorf("invalid movie details for TMDB ID %d", tmdbID)
+	}
 	metadata := FromMediaDetails(*det)
 
 	id, err := ms.movieMetaStorage.CreateMovieMetadata(ctx, metadata)
@@ -164,6 +168,9 @@ func (ms MetadataService) loadSeriesMetadata(ctx context.Context, tmdbID int64) 
 		return nil, err
 	}
 
+	if details == nil || int64(details.ID) != tmdbID || details.Name == "" {
+		return nil, fmt.Errorf("invalid TV details for TMDB ID %d", tmdbID)
+	}
 	series, err := FromSeriesDetails(*details)
 	if err != nil {
 		log.Error("failed to parse series details", zap.Error(err))
@@ -389,10 +396,12 @@ func (ms MetadataService) RefreshMovieMetadata(ctx context.Context, tmdbIDs ...i
 
 func FromMediaDetails(det tmdb.MediaDetails) sqlcdb.MovieMetadatum {
 	model := sqlcdb.MovieMetadatum{
-		TmdbID:  int64(det.ID),
-		Images:  "",
-		Title:   *det.Title,
-		Runtime: int64(*det.Runtime),
+		TmdbID: int64(det.ID),
+		Images: "",
+		Title:  *det.Title,
+	}
+	if det.Runtime != nil {
+		model.Runtime = int64(*det.Runtime)
 	}
 	if det.ImdbID != nil {
 		model.ImdbID = sql.NullString{String: *det.ImdbID, Valid: true}

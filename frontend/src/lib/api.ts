@@ -322,7 +322,8 @@ export class ApiError extends Error {
  */
 async function apiRequest<T>(
   endpoint: string,
-  options?: RequestInit
+  options?: RequestInit,
+  readErrorMessage = false,
 ): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`;
   try {
@@ -331,7 +332,12 @@ async function apiRequest<T>(
       ...options,
     });
     if (!response.ok) {
-      throw new ApiError(response.status, `HTTP ${response.status}: ${response.statusText}`);
+      let message = `HTTP ${response.status}: ${response.statusText}`;
+      if (readErrorMessage && response.headers.get('content-type')?.includes('application/json')) {
+        const body = await response.json().catch(() => null);
+        if (typeof body?.error === 'string' && body.error) message = body.error;
+      }
+      throw new ApiError(response.status, message);
     }
     if (response.status === 202 || response.status === 204 || response.headers?.get?.('content-length') === '0') {
       return undefined as T;
@@ -419,6 +425,16 @@ function libraryParams(params: LibraryPaginationParams): string {
   [...new Set(params.states ?? [])].sort().forEach(state => query.append('state', state));
   return `?${query.toString()}`;
 }
+
+export const metadataMatchApi = {
+  correct(mediaType: 'movie' | 'tv', libraryID: number, tmdbID: number) {
+    const collection = mediaType === 'movie' ? 'movies' : 'tv';
+    return apiRequest<{ id: number; tmdbID: number }>(`/library/${collection}/${libraryID}/metadata-match`, {
+      method: 'PATCH',
+      body: JSON.stringify({ tmdbID }),
+    }, true);
+  },
+};
 
 export const moviesApi = {
   async getLibraryMovies(params: LibraryPaginationParams): Promise<LibraryMediaPage> {

@@ -21,6 +21,9 @@ import (
 // ErrNotFound is returned when a requested entity does not exist.
 var ErrNotFound = errors.New("not found in storage")
 
+// ErrMetadataInUse indicates that the selected match belongs to another library item.
+var ErrMetadataInUse = errors.New("TMDB match is already in the library")
+
 // ErrNotOwned is returned when a referenced child entity exists but does not
 // belong to the series being updated.
 var ErrNotOwned = errors.New("entity not owned by series")
@@ -147,6 +150,7 @@ type MovieStorage interface {
 	DeleteMovieFile(ctx context.Context, id int64) error
 	ListMovieFiles(ctx context.Context) ([]sqlcdb.MovieFile, error)
 	LinkMovieMetadata(ctx context.Context, movieID int64, metadataID int64) error
+	ReplaceMovieMetadata(ctx context.Context, movieID, metadataID int64) error
 }
 
 type MovieMetadataStorage interface {
@@ -347,6 +351,7 @@ type SeriesStorage interface {
 	CountLibraryShowsByState(ctx context.Context) ([]sqlcdb.CountLibraryShowsByStateRow, error)
 	UpdateSeriesState(ctx context.Context, id int64, state SeriesState, metadata *TransitionStateMetadata) error
 	LinkSeriesMetadata(ctx context.Context, seriesID int64, metadataID int64) error
+	ReplaceSeriesMetadata(ctx context.Context, seriesID, metadataID int64) error
 	UpdateSeriesByID(ctx context.Context, id int64, series sqlcdb.Series) error
 
 	GetSeasonByID(ctx context.Context, id int64) (sqlcdb.GetSeasonByIDRow, error)

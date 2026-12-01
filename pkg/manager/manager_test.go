@@ -625,7 +625,7 @@ func TestMediaManager_AddSeriesToLibrary(t *testing.T) {
 
 		tmdbMock := tmdbMocks.NewMockITmdb(ctrl)
 		details := &tmdb.SeriesDetails{
-			ID:               1,
+			ID:               1234,
 			Name:             "test series",
 			FirstAirDate:     time.Now().UTC().AddDate(0, 0, -1).Format(tmdb.ReleaseDateFormat),
 			NumberOfSeasons:  1,
