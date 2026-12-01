@@ -24,6 +24,9 @@ var ErrNotFound = errors.New("not found in storage")
 // ErrMetadataInUse indicates that the selected match belongs to another library item.
 var ErrMetadataInUse = errors.New("TMDB match is already in the library")
 
+// ErrMetadataNeededForDownload indicates that remapping would strand an active TV import.
+var ErrMetadataNeededForDownload = errors.New("TMDB match would remove metadata needed by an active download")
+
 // ErrNotOwned is returned when a referenced child entity exists but does not
 // belong to the series being updated.
 var ErrNotOwned = errors.New("entity not owned by series")
@@ -394,7 +397,14 @@ type SeriesStorage interface {
 	ListEpisodeFiles(ctx context.Context) ([]sqlcdb.EpisodeFile, error)
 }
 
+// SeasonMetadataTree groups a season and its episodes for an atomic metadata save.
+type SeasonMetadataTree struct {
+	Season   sqlcdb.SeasonMetadatum
+	Episodes []sqlcdb.EpisodeMetadatum
+}
+
 type SeriesMetadataStorage interface {
+	SaveSeriesMetadataTree(ctx context.Context, series sqlcdb.SeriesMetadatum, seasons []SeasonMetadataTree) (sqlcdb.SeriesMetadatum, error)
 	CreateSeriesMetadata(ctx context.Context, SeriesMeta sqlcdb.SeriesMetadatum) (int64, error)
 	UpdateSeriesMetadata(ctx context.Context, metadata sqlcdb.SeriesMetadatum) error
 	DeleteSeriesMetadata(ctx context.Context, id int64) error

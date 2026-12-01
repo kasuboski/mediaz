@@ -15,6 +15,12 @@ import (
 var errTVAlreadyActive = errors.New("TV target already active or present")
 
 type tvRequestScope struct{}
+type tvSearchMetadataKey struct{}
+
+func withTVSearchMetadata(ctx context.Context, searched sqlcdb.SeriesMetadatum) context.Context {
+	return context.WithValue(ctx, tvSearchMetadataKey{}, searched)
+}
+
 type tvScopeValue struct {
 	scope string
 	base  context.Context
@@ -55,6 +61,20 @@ func (m MediaManager) admitTVRelease(ctx context.Context, snapshot *ReconcileSna
 	series, err := m.seriesStorage.GetSeriesByID(ctx, season.Season.SeriesID)
 	if err != nil {
 		return fail(err)
+	}
+	if searched, ok := ctx.Value(tvSearchMetadataKey{}).(sqlcdb.SeriesMetadatum); ok {
+		stale := errors.New("TV metadata match changed during search; request again if still wanted")
+		if !series.Series.SeriesMetadataID.Valid || series.Series.SeriesMetadataID.Int64 != searched.ID {
+			return fail(stale)
+		}
+		current, err := m.seriesMetaStorage.GetSeriesMetadataByID(ctx, searched.ID)
+		if err != nil {
+			return fail(err)
+		}
+		if current.TmdbID != searched.TmdbID || current.Title != searched.Title ||
+			current.FirstAirDate != searched.FirstAirDate || current.ExternalIds != searched.ExternalIds {
+			return fail(stale)
+		}
 	}
 	value, _ := ctx.Value(tvRequestScope{}).(tvScopeValue)
 	scope := value.scope

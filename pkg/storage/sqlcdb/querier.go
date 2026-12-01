@@ -224,6 +224,7 @@ type Querier interface {
 	RemapSeasonMetadata(ctx context.Context, arg RemapSeasonMetadataParams) error
 	ReplaceMovieMetadata(ctx context.Context, arg ReplaceMovieMetadataParams) (int64, error)
 	ReplaceSeriesMetadata(ctx context.Context, arg ReplaceSeriesMetadataParams) (int64, error)
+	SeriesRemapWouldStrandDownload(ctx context.Context, arg SeriesRemapWouldStrandDownloadParams) (bool, error)
 	UpdateDownloadClient(ctx context.Context, arg UpdateDownloadClientParams) error
 	UpdateEpisodeEpisodeFileID(ctx context.Context, arg UpdateEpisodeEpisodeFileIDParams) error
 	UpdateEpisodeFile(ctx context.Context, arg UpdateEpisodeFileParams) error

@@ -93,28 +93,16 @@ func (m TMDBClient) GetSeriesDetails(ctx context.Context, tmdbID int) (*SeriesDe
 		return nil, err
 	}
 
+	if len(seriesDetailsResponse.Seasons) < seriesDetailsResponse.NumberOfSeasons {
+		return nil, fmt.Errorf("TMDB series %d returned an incomplete season list", tmdbID)
+	}
 	var seasons []Season
 	for _, s := range seriesDetailsResponse.Seasons {
-		resp, err := m.ClientInterface.TvSeasonDetails(ctx, int32(seriesDetailsResponse.ID), int32(s.SeasonNumber), nil)
+		season, err := m.getSeasonDetails(ctx, seriesDetailsResponse.ID, s)
 		if err != nil {
-			log.Debug("failed to get season details", zap.Error(err))
-			continue
+			return nil, fmt.Errorf("TMDB series %d season %d: %w", tmdbID, s.SeasonNumber, err)
 		}
-
-		b, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if err != nil {
-			log.Debug("failed to read season details", zap.Error(err))
-			continue
-		}
-
-		var season TvSeasonDetails
-		err = json.Unmarshal(b, &season)
-		if err != nil {
-			log.Debug("failed to unmarshal season details", zap.Error(err))
-			continue
-		}
-		seasons = append(seasons, season.ToSeason())
+		seasons = append(seasons, season)
 	}
 
 	seriesDetails := &SeriesDetails{
@@ -132,6 +120,25 @@ func (m TMDBClient) GetSeriesDetails(ctx context.Context, tmdbID int) (*SeriesDe
 	}
 
 	return seriesDetails, nil
+}
+
+func (m TMDBClient) getSeasonDetails(ctx context.Context, seriesID int, summary SeriesDetailsResponseSeason) (Season, error) {
+	resp, err := m.ClientInterface.TvSeasonDetails(ctx, int32(seriesID), int32(summary.SeasonNumber), nil)
+	if err != nil {
+		return Season{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return Season{}, fmt.Errorf("unexpected season details status: %d", resp.StatusCode)
+	}
+	var season TvSeasonDetails
+	if err := json.NewDecoder(resp.Body).Decode(&season); err != nil {
+		return Season{}, err
+	}
+	if season.ID <= 0 || season.ID != summary.ID || season.SeasonNumber != summary.SeasonNumber || season.Episodes == nil || len(season.Episodes) < summary.EpisodeCount {
+		return Season{}, errors.New("season details do not match the series season summary")
+	}
+	return season.ToSeason(), nil
 }
 
 func (t TvSeasonDetails) ToSeason() Season {

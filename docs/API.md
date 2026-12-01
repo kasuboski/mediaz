@@ -69,6 +69,7 @@ Base path: `/api/v1`
 #### PATCH /library/tv/{id}/metadata-match
 - Same contract as movie correction, using the internal library series ID and a TMDB ID from TV discovery.
 - Atomically changes the series metadata and remaps existing seasons and episodes by their stored numbers, not by title or TMDB ID. Unmatched local seasons/episodes keep their files, policy and history, but no longer point to metadata from the old match.
+- Returns 502 if the complete target season and episode metadata cannot be loaded. Returns 409 if remapping would remove metadata needed by an active episode or season-pack download; retry after the download is imported.
 
 #### GET /tv/{tmdbID}
 - Path Parameter: `tmdbID` (integer)

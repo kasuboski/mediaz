@@ -26,19 +26,45 @@ func TestCorrectMetadataMatchLibraryBehavior(t *testing.T) {
 
 	movieMeta, err := m.GetMovieMetadata(ctx, 1002)
 	require.NoError(t, err)
-	movieID, err := m.movieStorage.CreateMovie(ctx, sqlcdb.Movie{QualityProfileID: 1, MovieMetadataID: nullID(movieMeta.ID)}, storage.MovieStateDiscovered)
+	movieID, err := m.movieStorage.CreateMovie(ctx, sqlcdb.Movie{QualityProfileID: 1, MovieMetadataID: nullID(movieMeta.ID), Monitored: 1, Path: sql.NullString{String: "Movie folder", Valid: true}}, storage.MovieStateDiscovered)
 	require.NoError(t, err)
 	series, err := m.AddSeriesToLibrary(ctx, AddSeriesRequest{TMDBID: 2002, QualityProfileID: 4})
 	require.NoError(t, err)
 	seriesID := series.Series.ID
 
+	movieRow, err := m.movieStorage.GetMovie(ctx, movieID)
+	require.NoError(t, err)
+	movieBefore, err := m.GetMovieDetailByTMDBID(ctx, 1002)
+	require.NoError(t, err)
+	movieWant, err := m.GetMovieDetailByTMDBID(ctx, 1001)
+	require.NoError(t, err)
+	tvBefore, err := m.GetTVDetailByTMDBID(ctx, 2002)
+	require.NoError(t, err)
+	tvWant, err := m.GetTVDetailByTMDBID(ctx, 2001)
+	require.NoError(t, err)
+
 	for _, tc := range []struct {
-		name         string
-		correct      func(context.Context, int64, int64) error
-		id, selected int64
+		name            string
+		correct         func(context.Context, int64, int64) error
+		id, selected    int64
+		assertUnchanged func(t *testing.T)
 	}{
-		{"movie", m.CorrectMovieMatch, movieID, 1001},
-		{"TV", m.CorrectSeriesMatch, seriesID, 2001},
+		{"movie", m.CorrectMovieMatch, movieID, 1001, func(t *testing.T) {
+			detail, err := m.GetMovieDetailByTMDBID(ctx, 1002)
+			require.NoError(t, err)
+			require.Equal(t, movieBefore, detail)
+			row, err := m.movieStorage.GetMovie(ctx, movieID)
+			require.NoError(t, err)
+			require.Equal(t, movieRow, row)
+		}},
+		{"TV", m.CorrectSeriesMatch, seriesID, 2001, func(t *testing.T) {
+			detail, err := m.GetTVDetailByTMDBID(ctx, 2002)
+			require.NoError(t, err)
+			require.Equal(t, tvBefore, detail)
+			row, err := m.seriesStorage.GetSeriesByID(ctx, seriesID)
+			require.NoError(t, err)
+			require.Equal(t, *series, row)
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			starting := len(fake.Requests())
@@ -49,20 +75,92 @@ func TestCorrectMetadataMatchLibraryBehavior(t *testing.T) {
 			require.Len(t, fake.Requests(), starting, "invalid/missing local records do not call TMDB")
 			require.ErrorIs(t, tc.correct(ctx, tc.id, math.MaxInt32), ErrTMDBMatchNotFound)
 			require.ErrorIs(t, tc.correct(ctx, tc.id, 555), ErrTMDBMatchUnavailable)
+			tc.assertUnchanged(t)
 			require.NoError(t, tc.correct(ctx, tc.id, tc.selected))
-			calls := len(fake.Requests())
-			require.NoError(t, tc.correct(ctx, tc.id, tc.selected))
-			require.Len(t, fake.Requests(), calls, "the selected match may be served from cache")
+			require.NoError(t, tc.correct(ctx, tc.id, tc.selected), "reapplying the selected match is safe")
 		})
 	}
 	movie, err := m.GetMovieDetailByTMDBID(ctx, 1001)
 	require.NoError(t, err)
-	require.Equal(t, "The Glass Harbor", movie.Title)
-	require.Equal(t, ptr.To(movieID), movie.ID)
+	movieWant.ID, movieWant.Path, movieWant.LibraryStatus = movieBefore.ID, movieBefore.Path, movieBefore.LibraryStatus
+	movieWant.QualityProfileID, movieWant.Monitored = movieBefore.QualityProfileID, movieBefore.Monitored
+	require.Equal(t, movieWant, movie)
+	movieTarget, err := m.movieMetaStorage.GetMovieMetadataByTmdbID(ctx, 1001)
+	require.NoError(t, err)
+	movieRow.Movie.MovieMetadataID = nullID(movieTarget.ID)
+	gotMovie, err := m.movieStorage.GetMovie(ctx, movieID)
+	require.NoError(t, err)
+	require.Equal(t, movieRow, gotMovie)
+
 	tv, err := m.GetTVDetailByTMDBID(ctx, 2001)
 	require.NoError(t, err)
-	require.Equal(t, "Lanterns at Low Tide", tv.Title)
-	require.Equal(t, ptr.To(seriesID), tv.ID)
+	tvWant.ID, tvWant.Path, tvWant.LibraryStatus = tvBefore.ID, tvBefore.Path, tvBefore.LibraryStatus
+	tvWant.QualityProfileID, tvWant.Monitored, tvWant.MonitorNewSeasons = tvBefore.QualityProfileID, tvBefore.Monitored, tvBefore.MonitorNewSeasons
+	for i, preview := range tvWant.Seasons {
+		season := &tvBefore.Seasons[i]
+		season.TMDBID, season.Title, season.Overview, season.AirDate = preview.TMDBID, preview.Title, preview.Overview, preview.AirDate
+		for j, episode := range preview.Episodes {
+			child := &season.Episodes[j]
+			child.TMDBID, child.Title, child.Overview, child.AirDate = episode.TMDBID, episode.Title, episode.Overview, episode.AirDate
+			child.Runtime, child.StillPath = episode.Runtime, episode.StillPath
+		}
+	}
+	tvWant.Seasons = tvBefore.Seasons
+	require.Equal(t, tvWant, tv)
+	tvTarget, err := m.seriesMetaStorage.GetSeriesMetadataByTmdbID(ctx, 2001)
+	require.NoError(t, err)
+	series.Series.SeriesMetadataID = nullID(tvTarget.ID)
+	gotSeries, err := m.seriesStorage.GetSeriesByID(ctx, seriesID)
+	require.NoError(t, err)
+	require.Equal(t, *series, gotSeries)
+}
+
+func TestCorrectSeriesMatchRejectsIncompleteCachedTarget(t *testing.T) {
+	fake := faketmdb.New()
+	m, ctx := fakeTMDBTVManager(t, fake)
+	series, err := m.AddSeriesToLibrary(ctx, AddSeriesRequest{TMDBID: 2002, QualityProfileID: 4})
+	require.NoError(t, err)
+	before, err := m.GetTVDetailByTMDBID(ctx, 2002)
+	require.NoError(t, err)
+	_, err = m.seriesMetaStorage.CreateSeriesMetadata(ctx, sqlcdb.SeriesMetadatum{TmdbID: 2001, Title: "Incomplete cached title"})
+	require.NoError(t, err)
+
+	seasonPath := "/3/tv/2001/season/1"
+	fake.SetStatus(seasonPath, http.StatusServiceUnavailable)
+	require.ErrorIs(t, m.CorrectSeriesMatch(ctx, series.Series.ID, 2001), ErrTMDBMatchUnavailable)
+	unchanged, err := m.GetTVDetailByTMDBID(ctx, 2002)
+	require.NoError(t, err)
+	require.Equal(t, before, unchanged)
+
+	fake.SetStatus(seasonPath, 0)
+	require.NoError(t, m.CorrectSeriesMatch(ctx, series.Series.ID, 2001))
+	got, err := m.GetTVDetailByTMDBID(ctx, 2001)
+	require.NoError(t, err)
+	require.Equal(t, int64(20011), got.Seasons[1].TMDBID)
+	require.Equal(t, before.Seasons[1].Episodes[0].ID, got.Seasons[1].Episodes[0].ID)
+}
+
+func TestDiscoveredEpisodeReconcileDiscardsPreCorrectionLink(t *testing.T) {
+	m, ctx := fakeTMDBTVManager(t, faketmdb.New())
+	series, err := m.AddSeriesToLibrary(ctx, AddSeriesRequest{TMDBID: 2002, QualityProfileID: 4})
+	require.NoError(t, err)
+	seasons, err := m.seriesStorage.ListSeasons(ctx, storage.SeasonFilter{SeriesID: &series.Series.ID})
+	require.NoError(t, err)
+	season := seasons[1].Season
+	metaID, err := m.seriesMetaStorage.CreateEpisodeMetadata(ctx, sqlcdb.EpisodeMetadatum{SeasonMetadataID: season.SeasonMetadataID.Int64, TmdbID: 99999, Number: 99})
+	require.NoError(t, err)
+	id, err := m.seriesStorage.CreateEpisode(ctx, sqlcdb.Episode{SeasonID: season.ID, EpisodeNumber: 99, EpisodeMetadataID: sql.NullInt64{Int64: metaID, Valid: true}}, storage.EpisodeStateDiscovered)
+	require.NoError(t, err)
+	stale, err := m.seriesStorage.GetEpisodeByID(ctx, id)
+	require.NoError(t, err)
+
+	// Reconciliation has snapshotted the episode; correction wins the lock.
+	require.NoError(t, m.CorrectSeriesMatch(ctx, series.Series.ID, 2001))
+	require.NoError(t, m.reconcileDiscoveredEpisode(ctx, newReconcileSnapshot(nil, nil), episodeListRow(stale)))
+	got, err := m.seriesStorage.GetEpisodeByID(ctx, id)
+	require.NoError(t, err)
+	stale.Episode.EpisodeMetadataID = sql.NullInt64{}
+	require.Equal(t, stale, got, "an unlinked episode must remain discovered")
 }
 
 func TestCorrectMetadataMatchRejectsMismatchedTMDBDetails(t *testing.T) {
@@ -70,6 +168,10 @@ func TestCorrectMetadataMatchRejectsMismatchedTMDBDetails(t *testing.T) {
 	movieID, err := m.movieStorage.CreateMovie(ctx, sqlcdb.Movie{QualityProfileID: 1}, storage.MovieStateMissing)
 	require.NoError(t, err)
 	seriesID, err := m.seriesStorage.CreateSeries(ctx, sqlcdb.Series{QualityProfileID: 4}, storage.SeriesStateMissing)
+	require.NoError(t, err)
+	movieBefore, err := m.movieStorage.GetMovie(ctx, movieID)
+	require.NoError(t, err)
+	seriesBefore, err := m.seriesStorage.GetSeriesByID(ctx, seriesID)
 	require.NoError(t, err)
 	mock := tmdbMocks.NewMockITmdb(gomock.NewController(t))
 	m.metadataService.tmdb = mock
@@ -91,10 +193,10 @@ func TestCorrectMetadataMatchRejectsMismatchedTMDBDetails(t *testing.T) {
 	require.ErrorIs(t, err, storage.ErrNotFound)
 	movie, err := m.movieStorage.GetMovie(ctx, movieID)
 	require.NoError(t, err)
-	require.False(t, movie.Movie.MovieMetadataID.Valid)
+	require.Equal(t, movieBefore, movie)
 	series, err := m.seriesStorage.GetSeriesByID(ctx, seriesID)
 	require.NoError(t, err)
-	require.False(t, series.Series.SeriesMetadataID.Valid)
+	require.Equal(t, seriesBefore, series)
 	require.NoError(t, m.CorrectMovieMatch(ctx, movieID, 504))
 	meta, err := m.movieMetaStorage.GetMovieMetadataByTmdbID(ctx, 504)
 	require.NoError(t, err)

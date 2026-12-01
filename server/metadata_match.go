@@ -36,6 +36,8 @@ func (s Server) correctMetadataMatch(correct func(context.Context, int64, int64)
 				s.respondError(r, w, http.StatusNotFound, manager.ErrTMDBMatchNotFound)
 			case errors.Is(err, storage.ErrMetadataInUse):
 				s.respondError(r, w, http.StatusConflict, storage.ErrMetadataInUse)
+			case errors.Is(err, storage.ErrMetadataNeededForDownload):
+				s.respondError(r, w, http.StatusConflict, storage.ErrMetadataNeededForDownload)
 			case errors.Is(err, manager.ErrTMDBMatchUnavailable):
 				s.requestLogger(r).Warnw("metadata match load failed", "error", err)
 				s.respondError(r, w, http.StatusBadGateway, manager.ErrTMDBMatchUnavailable)

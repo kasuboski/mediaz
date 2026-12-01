@@ -34,7 +34,9 @@ func (m MediaManager) CorrectSeriesMatch(ctx context.Context, seriesID, tmdbID i
 	if _, err := m.seriesStorage.GetSeriesByID(ctx, seriesID); err != nil {
 		return err
 	}
-	meta, err := m.GetSeriesMetadata(ctx, tmdbID)
+	// A cached parent may predate atomic tree writes. Require a complete fetch
+	// before deciding that an unmatched local ordinal really has no metadata.
+	meta, err := m.RefreshSeriesMetadataFromTMDB(ctx, tmdbID)
 	if err != nil {
 		return metadataMatchLoadError(err)
 	}

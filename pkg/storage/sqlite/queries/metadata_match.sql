@@ -4,6 +4,19 @@ UPDATE movie SET movie_metadata_id = sqlc.arg(metadata_id) WHERE id = sqlc.arg(m
 -- name: ReplaceSeriesMetadata :execrows
 UPDATE series SET series_metadata_id = sqlc.arg(metadata_id) WHERE id = sqlc.arg(series_id);
 
+-- name: SeriesRemapWouldStrandDownload :one
+SELECT CAST(EXISTS (
+    SELECT 1 FROM season s
+    JOIN episode e ON e.season_id = s.id
+    JOIN episode_transition et ON et.episode_id = e.id AND et.most_recent = 1
+    LEFT JOIN season_metadata sm ON sm.series_metadata_id = sqlc.arg(metadata_id) AND sm.number = s.season_number
+    LEFT JOIN episode_metadata em ON em.season_metadata_id = sm.id AND em.number = e.episode_number
+    WHERE s.series_id = sqlc.arg(series_id)
+      AND et.to_state = 'downloading' AND et.download_id <> '' AND et.download_client_id IS NOT NULL
+      AND ((s.season_metadata_id IS NOT NULL AND sm.id IS NULL)
+        OR (e.episode_metadata_id IS NOT NULL AND em.id IS NULL))
+) AS BOOLEAN);
+
 -- name: RemapSeasonMetadata :exec
 UPDATE season
 SET season_metadata_id = (

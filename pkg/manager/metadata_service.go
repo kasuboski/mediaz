@@ -15,7 +15,6 @@ import (
 	"github.com/kasuboski/mediaz/pkg/storage"
 	sqlcdb "github.com/kasuboski/mediaz/pkg/storage/sqlcdb"
 	"github.com/kasuboski/mediaz/pkg/tmdb"
-	"github.com/mattn/go-sqlite3"
 	"go.uber.org/zap"
 )
 
@@ -185,72 +184,18 @@ func (ms MetadataService) loadSeriesMetadata(ctx context.Context, tmdbID int64) 
 		series.WatchProviders = sql.NullString{String: *watchProviders, Valid: true}
 	}
 
-	seriesMetadataID, err := ms.seriesMetaStorage.CreateSeriesMetadata(ctx, series)
-	if err != nil {
-		var sqliteErr sqlite3.Error
-		if !errors.As(err, &sqliteErr) || sqliteErr.Code != sqlite3.ErrConstraint || sqliteErr.ExtendedCode != sqlite3.ErrConstraintUnique {
-			log.Error("failed to create series metadata", zap.Error(err))
-			return nil, err
-		}
-
-		existing, getErr := ms.seriesMetaStorage.GetSeriesMetadataByTmdbID(ctx, series.TmdbID)
-		if getErr != nil {
-			log.Error("failed to get existing series metadata", zap.NamedError("createErr", err), zap.NamedError("getErr", getErr))
-			return nil, getErr
-		}
-
-		series.ID = existing.ID
-		series.TmdbID = existing.TmdbID
-		if updateErr := ms.seriesMetaStorage.UpdateSeriesMetadata(ctx, series); updateErr != nil {
-			log.Error("failed to update existing series metadata", zap.Error(updateErr))
-			return nil, updateErr
-		}
-		seriesMetadataID = existing.ID
-	}
-
+	seasons := make([]storage.SeasonMetadataTree, 0, len(details.Seasons))
 	for _, s := range details.Seasons {
-		season := FromSeriesSeasons(s)
-		season.SeriesMetadataID = seriesMetadataID
-
-		seasonMetadataID := int64(0)
-		if existingSeason, err := ms.seriesMetaStorage.GetSeasonMetadataByTmdbID(ctx, season.TmdbID); err == nil {
-			seasonMetadataID = existingSeason.ID
-		} else if !errors.Is(err, storage.ErrNotFound) {
-			log.Error("failed to get existing season metadata", zap.Error(err))
-			return nil, err
-		}
-		if seasonMetadataID == 0 {
-			seasonMetadataID, err = ms.seriesMetaStorage.CreateSeasonMetadata(ctx, season)
-			if err != nil {
-				log.Error("failed to create season metadata", zap.Error(err))
-				return nil, err
-			}
-		}
-
+		child := storage.SeasonMetadataTree{Season: FromSeriesSeasons(s)}
 		for _, episode := range s.Episodes {
-			episodeMetadata := FromSeriesEpisodes(episode)
-			episodeMetadata.SeasonMetadataID = seasonMetadataID
-
-			_, err = ms.seriesMetaStorage.GetEpisodeMetadataByTmdbID(ctx, episodeMetadata.TmdbID)
-			if err == nil {
-				continue
-			}
-			if !errors.Is(err, storage.ErrNotFound) {
-				log.Error("failed to get existing episode metadata", zap.Error(err))
-				return nil, err
-			}
-
-			_, err = ms.seriesMetaStorage.CreateEpisodeMetadata(ctx, episodeMetadata)
-			if err != nil {
-				log.Error("failed to create episode metadata", zap.Error(err))
-				return nil, err
-			}
+			child.Episodes = append(child.Episodes, FromSeriesEpisodes(episode))
 		}
+		seasons = append(seasons, child)
 	}
 
-	created, err := ms.seriesMetaStorage.GetSeriesMetadataByID(ctx, seriesMetadataID)
+	created, err := ms.seriesMetaStorage.SaveSeriesMetadataTree(ctx, series, seasons)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("save TV metadata tree for TMDB ID %d: %w", tmdbID, err)
 	}
 	return &created, nil
 }

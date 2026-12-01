@@ -2222,6 +2222,21 @@ func (mr *MockStorageMockRecorder) RunMigrations(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RunMigrations", reflect.TypeOf((*MockStorage)(nil).RunMigrations), ctx)
 }
 
+// SaveSeriesMetadataTree mocks base method.
+func (m *MockStorage) SaveSeriesMetadataTree(ctx context.Context, series sqlcdb.SeriesMetadatum, seasons []storage.SeasonMetadataTree) (sqlcdb.SeriesMetadatum, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SaveSeriesMetadataTree", ctx, series, seasons)
+	ret0, _ := ret[0].(sqlcdb.SeriesMetadatum)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SaveSeriesMetadataTree indicates an expected call of SaveSeriesMetadataTree.
+func (mr *MockStorageMockRecorder) SaveSeriesMetadataTree(ctx, series, seasons any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveSeriesMetadataTree", reflect.TypeOf((*MockStorage)(nil).SaveSeriesMetadataTree), ctx, series, seasons)
+}
+
 // UpdateDownloadClient mocks base method.
 func (m *MockStorage) UpdateDownloadClient(ctx context.Context, id int64, client sqlcdb.DownloadClient) error {
 	m.ctrl.T.Helper()
@@ -4584,6 +4599,21 @@ func (m *MockSeriesMetadataStorage) ListSeriesMetadataByStatus(ctx context.Conte
 func (mr *MockSeriesMetadataStorageMockRecorder) ListSeriesMetadataByStatus(ctx, status any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListSeriesMetadataByStatus", reflect.TypeOf((*MockSeriesMetadataStorage)(nil).ListSeriesMetadataByStatus), ctx, status)
+}
+
+// SaveSeriesMetadataTree mocks base method.
+func (m *MockSeriesMetadataStorage) SaveSeriesMetadataTree(ctx context.Context, series sqlcdb.SeriesMetadatum, seasons []storage.SeasonMetadataTree) (sqlcdb.SeriesMetadatum, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SaveSeriesMetadataTree", ctx, series, seasons)
+	ret0, _ := ret[0].(sqlcdb.SeriesMetadatum)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SaveSeriesMetadataTree indicates an expected call of SaveSeriesMetadataTree.
+func (mr *MockSeriesMetadataStorageMockRecorder) SaveSeriesMetadataTree(ctx, series, seasons any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveSeriesMetadataTree", reflect.TypeOf((*MockSeriesMetadataStorage)(nil).SaveSeriesMetadataTree), ctx, series, seasons)
 }
 
 // UpdateSeriesMetadata mocks base method.

@@ -24,6 +24,15 @@ func (s *SQLite) ReplaceSeriesMetadata(ctx context.Context, seriesID, metadataID
 		if err != nil {
 			return err
 		}
+		// Both single and pack imports need season and episode metadata.
+		// Don't remove either input mid-download.
+		stranded, err := q.SeriesRemapWouldStrandDownload(ctx, sqlcdb.SeriesRemapWouldStrandDownloadParams{SeriesID: seriesID, MetadataID: metadataID})
+		if err != nil {
+			return err
+		}
+		if stranded {
+			return storage.ErrMetadataNeededForDownload
+		}
 		// Ordinals describe the local files/selection. Only their metadata
 		// changes; unmatched local rows stay intact with a NULL metadata link.
 		if err := q.RemapSeasonMetadata(ctx, sqlcdb.RemapSeasonMetadataParams{SeriesID: seriesID, MetadataID: metadataID}); err != nil {
