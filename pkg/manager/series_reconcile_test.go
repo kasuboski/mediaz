@@ -1009,6 +1009,73 @@ func TestMediaManager_ReconcileMissingSeries(t *testing.T) {
 	})
 }
 
+func TestRefreshSeriesEpisodesReopensCompletedSeason(t *testing.T) {
+	ctx := context.Background()
+	store := newStore(t, ctx)
+	tmdbMock := tmdbMocks.NewMockITmdb(gomock.NewController(t))
+	tmdbMock.EXPECT().GetSeriesDetails(ctx, 900).Return(&tmdb.SeriesDetails{
+		ID: 900, Name: "Ended Series", Status: "Ended", NumberOfSeasons: 1,
+		Seasons: []tmdb.Season{{ID: 20, Name: "Season 1", SeasonNumber: 1, Episodes: []tmdb.Episode{
+			{ID: 200, Name: "First", EpisodeNumber: 1, AirDate: "2015-04-12"},
+			{ID: 201, Name: "Second", EpisodeNumber: 2, AirDate: "2015-04-19"},
+		}}},
+	}, nil)
+	tmdbMock.EXPECT().TvSeriesExternalIds(ctx, int32(900)).Return(&http.Response{StatusCode: 404, Body: http.NoBody}, nil)
+	tmdbMock.EXPECT().TvSeriesWatchProviders(ctx, int32(900)).Return(&http.Response{StatusCode: 404, Body: http.NoBody}, nil)
+	m := New(tmdbMock, nil, nil, store, nil, config.Manager{}, config.Config{})
+
+	seriesMeta := sqlcdb.SeriesMetadatum{TmdbID: 900, Title: "Ended Series", Status: "Ended"}
+	var err error
+	seriesMeta.ID, err = store.CreateSeriesMetadata(ctx, seriesMeta)
+	require.NoError(t, err)
+	seasonMetaID, err := store.CreateSeasonMetadata(ctx, sqlcdb.SeasonMetadatum{TmdbID: 20, SeriesMetadataID: seriesMeta.ID, Number: 1})
+	require.NoError(t, err)
+	firstMetaID, err := store.CreateEpisodeMetadata(ctx, sqlcdb.EpisodeMetadatum{TmdbID: 200, SeasonMetadataID: seasonMetaID, Number: 1})
+	require.NoError(t, err)
+	series := sqlcdb.Series{QualityProfileID: 4, Monitored: 1, SeriesMetadataID: sql.NullInt64{Int64: seriesMeta.ID, Valid: true}}
+	series.ID, err = store.CreateSeries(ctx, series, storage.SeriesStateDiscovered)
+	require.NoError(t, err)
+	seasonID, err := store.CreateSeason(ctx, sqlcdb.Season{SeriesID: series.ID, SeasonNumber: 1, Monitored: 1, SeasonMetadataID: sql.NullInt64{Int64: seasonMetaID, Valid: true}}, storage.SeasonStateDiscovered)
+	require.NoError(t, err)
+	firstID, err := store.CreateEpisode(ctx, sqlcdb.Episode{SeasonID: seasonID, EpisodeNumber: 1, Monitored: 1, EpisodeMetadataID: sql.NullInt64{Int64: firstMetaID, Valid: true}}, storage.EpisodeStateDiscovered)
+	require.NoError(t, err)
+
+	assertRollups := func(wantSeason storage.SeasonState, wantSeries storage.SeriesState) {
+		t.Helper()
+		seasonRow, err := store.GetSeasonByID(ctx, seasonID)
+		require.NoError(t, err)
+		seriesRow, err := store.GetSeriesByID(ctx, series.ID)
+		require.NoError(t, err)
+		require.Equal(t, sql.NullString{String: string(wantSeason), Valid: true}, seasonRow.State)
+		require.Equal(t, string(wantSeries), seriesRow.State)
+	}
+	require.NoError(t, store.UpdateEpisodeState(ctx, firstID, storage.EpisodeStateCompleted, nil))
+	require.NoError(t, m.evaluateReconciledSeasonAggregates(ctx, seasonID))
+	assertRollups(storage.SeasonStateCompleted, storage.SeriesStateCompleted)
+
+	// No indexer or download client: the metadata change alone must reopen the season.
+	require.NoError(t, m.refreshSeriesEpisodes(ctx, series, seriesMeta, newReconcileSnapshot(nil, nil)))
+	assertRollups(storage.SeasonStateMissing, storage.SeriesStateMissing)
+	episodes, err := store.ListEpisodes(ctx, storage.EpisodeFilter{SeasonID: &seasonID, States: []storage.EpisodeState{storage.EpisodeStateMissing}})
+	require.NoError(t, err)
+	require.Len(t, episodes, 1)
+	require.Equal(t, int64(2), episodes[0].Episode.EpisodeNumber)
+
+	for _, stage := range []struct {
+		episode storage.EpisodeState
+		season  storage.SeasonState
+		series  storage.SeriesState
+	}{
+		{storage.EpisodeStateDownloading, storage.SeasonStateDownloading, storage.SeriesStateDownloading},
+		{storage.EpisodeStateDownloaded, storage.SeasonStateCompleted, storage.SeriesStateCompleted},
+		{storage.EpisodeStateCompleted, storage.SeasonStateCompleted, storage.SeriesStateCompleted},
+	} {
+		require.NoError(t, store.UpdateEpisodeState(ctx, episodes[0].Episode.ID, stage.episode, nil))
+		require.NoError(t, m.evaluateReconciledSeasonAggregates(ctx, seasonID))
+		assertRollups(stage.season, stage.series)
+	}
+}
+
 func TestMediaManager_ReconcileContinuingSeries(t *testing.T) {
 	t.Run("nil snapshot", func(t *testing.T) {
 		m := New(nil, nil, nil, nil, nil, config.Manager{}, config.Config{})

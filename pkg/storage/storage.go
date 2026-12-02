@@ -257,7 +257,7 @@ func (s SeriesState) Machine() *machine.StateMachine[SeriesState] {
 		machine.From(SeriesStateUnreleased).To(SeriesStateDiscovered, SeriesStateMissing),
 		machine.From(SeriesStateDownloading).To(SeriesStateContinuing, SeriesStateCompleted),
 		machine.From(SeriesStateContinuing).To(SeriesStateCompleted, SeriesStateMissing),
-		machine.From(SeriesStateCompleted).To(SeriesStateContinuing),
+		machine.From(SeriesStateCompleted).To(SeriesStateContinuing, SeriesStateMissing),
 	)
 }
 
@@ -270,7 +270,7 @@ func (s SeasonState) Machine() *machine.StateMachine[SeasonState] {
 		machine.From(SeasonStateUnreleased).To(SeasonStateDiscovered, SeasonStateMissing),
 		machine.From(SeasonStateDownloading).To(SeasonStateContinuing, SeasonStateCompleted),
 		machine.From(SeasonStateContinuing).To(SeasonStateCompleted, SeasonStateMissing),
-		machine.From(SeasonStateCompleted).To(SeasonStateContinuing),
+		machine.From(SeasonStateCompleted).To(SeasonStateContinuing, SeasonStateMissing),
 	)
 }
 

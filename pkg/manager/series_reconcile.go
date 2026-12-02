@@ -234,6 +234,8 @@ func (m MediaManager) refreshSeriesEpisodes(ctx context.Context, series sqlcdb.S
 		return err
 	}
 
+	var rollupErr error
+	reopenedSeason := false
 	for _, seasonMeta := range allSeasonMetadata {
 		var seasonID int64
 		var exists bool
@@ -275,6 +277,7 @@ func (m MediaManager) refreshSeriesEpisodes(ctx context.Context, series sqlcdb.S
 			continue
 		}
 
+		addedEpisode := false
 		for _, episodeMeta := range episodeMetadataList {
 			if !existingEpisodeNumbers[episodeMeta.Number] {
 				// Existing-season additions inherit that season's choice, not
@@ -299,11 +302,22 @@ func (m MediaManager) refreshSeriesEpisodes(ctx context.Context, series sqlcdb.S
 					continue
 				}
 
+				addedEpisode = true
 				log.Debug("created new episode for continuing series",
 					zap.Any("series", series.ID),
 					zap.Int64("season_number", seasonMeta.Number),
 					zap.Int64("episode_number", episodeMeta.Number),
 					zap.String("state", string(episodeState)))
+			}
+		}
+
+		// Completed seasons are skipped by the periodic season rollup. Reopen
+		// them now if newly known episodes made them incomplete.
+		if addedEpisode && seasonEntity.State.String == string(storage.SeasonStateCompleted) {
+			if err := m.evaluateAndUpdateSeasonState(ctx, seasonID); err != nil {
+				rollupErr = errors.Join(rollupErr, fmt.Errorf("refresh season %d state: %w", seasonID, err))
+			} else {
+				reopenedSeason = true
 			}
 		}
 	}
@@ -332,7 +346,10 @@ func (m MediaManager) refreshSeriesEpisodes(ctx context.Context, series sqlcdb.S
 		}
 	}
 
-	return nil
+	if reopenedSeason {
+		rollupErr = errors.Join(rollupErr, m.evaluateAndUpdateSeriesState(ctx, series.ID))
+	}
+	return rollupErr
 }
 
 func (m MediaManager) reconcileMissingSeries(ctx context.Context, series sqlcdb.ListSeriesRow, snapshot *ReconcileSnapshot) error {
