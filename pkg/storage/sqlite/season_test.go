@@ -107,10 +107,14 @@ func TestSQLite_UpdateSeasonState(t *testing.T) {
 	for i, transition := range historyBeforeRejected {
 		assert.Equal(t, i == len(historyBeforeRejected)-1, transition.MostRecent)
 	}
-	require.Error(t, store.UpdateSeasonState(ctx, id, storage.SeasonStateMissing, nil))
+	require.Error(t, store.UpdateSeasonState(ctx, id, storage.SeasonStateUnreleased, nil))
 	afterRejected, err := store.GetSeasonByID(ctx, id)
 	require.NoError(t, err)
 	assert.Equal(t, beforeRejected, afterRejected, "rejected update must preserve the complete season row")
 	assert.Equal(t, historyBeforeRejected, seasonTransitionRows(t, store.(*SQLite)), "rejected update must preserve all history and latest markers")
+	require.NoError(t, store.UpdateSeasonState(ctx, id, storage.SeasonStateMissing, nil))
+	got, err = store.GetSeasonByID(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, sqlcdb.GetSeasonByIDRow{Season: beforeRejected.Season, State: sql.NullString{String: string(storage.SeasonStateMissing), Valid: true}}, got)
 	assert.ErrorIs(t, store.UpdateSeasonState(ctx, 999999, storage.SeasonStateMissing, nil), storage.ErrNotFound)
 }

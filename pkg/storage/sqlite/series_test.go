@@ -128,9 +128,13 @@ func TestSQLite_UpdateSeriesState(t *testing.T) {
 	}
 	before, err := store.GetSeriesByID(ctx, id)
 	require.NoError(t, err)
-	require.Error(t, store.UpdateSeriesState(ctx, id, storage.SeriesStateMissing, nil))
+	require.Error(t, store.UpdateSeriesState(ctx, id, storage.SeriesStateUnreleased, nil))
 	after, err := store.GetSeriesByID(ctx, id)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
+	require.NoError(t, store.UpdateSeriesState(ctx, id, storage.SeriesStateMissing, nil))
+	got, err := store.GetSeriesByID(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, sqlcdb.GetSeriesRow{Series: before.Series, State: string(storage.SeriesStateMissing)}, got)
 	assert.ErrorIs(t, store.UpdateSeriesState(ctx, 999999, storage.SeriesStateMissing, nil), storage.ErrNotFound)
 }
